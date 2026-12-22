@@ -743,6 +743,9 @@ final class Config {
         Festival festival = json == null ? Festival.NONE : Festival.parse(festivalName(json),
                 string(json, "festival_until", ""), string(json, "greeting", ""), string(json, "accent_color", ""));
 
+        // M3 Home's setup wizard (Home option A) picks the stock launcher to redirect on this TV, at run time.
+        String wizardStock = ctx.getSharedPreferences("m3", Context.MODE_PRIVATE).getString("stock_home_redirect", "");
+        if (!wizardStock.isEmpty()) stockHomeRedirect = wizardStock;
         return new Config(dock, fillDock, hidden, libraryApps, libraryExcludedApps, liveTv, liveTvAction, liveTvInputId, packageMap(launchActions), packageMap(appLabels),
                 packageMap(appBanners), panelService, panelAction, panelExtra, coocaaSources, inputAction, inputSources, inputUriScheme, Math.max(1, columns),
                 Math.max(0, rowsBelow), animations, advancedEffects, shamsi, greetingName, moduleCards, reducedMotion, bootToLiveTv,

@@ -1,0 +1,795 @@
+package com.gathin.tvhome.m3;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.database.Cursor;
+import android.graphics.drawable.Drawable;
+import android.media.tv.TvContract;
+import android.net.Uri;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Where every row comes from:
+ *  - Xperience (the add-on Nuvio is set up with): For you, Movies, Shows and genre catalogs, cached on disk
+ *    for an hour. Play opens Nuvio's stream picker (movies), Details opens the title's page in Nuvio, Trailer
+ *    opens the trailer in YouTube.
+ *  - Nuvio's own Continue watching entries in the TV provider (Play resumes where you left off).
+ *  - YouTube's preview channels in the TV provider (Subscriptions, Recommended, ...).
+ *  - TiviMate, launched for Live TV (it publishes nothing to the TV provider).
+ * Sample mode (--ez m3_demo true) fills the Nuvio and YouTube rows from Xperience, for an emulator.
+ */
+public final class M3Data {
+    private M3Data() {}
+
+    static final String TAG = "M3Home";
+    public static final String NUVIO = "com.nuvio.app";
+    public static final String YOUTUBE = "com.google.android.youtube.tv";
+    public static final String TIVIMATE = "ar.tvplayer.tv";
+    public static final String SPARKLE = "se.hedekonsult.sparkle";
+    static final String PREFS = "m3";
+    static final String KEY_XP = "xperience_manifest";
+    static final String KEY_DEMO = "demo";
+    private static final long TTL = 60 * 60 * 1000L;
+
+    /** Your sources first in the apps row, then the rest alphabetically. */
+    private static final List<String> APP_ORDER = Arrays.asList(NUVIO, TIVIMATE, YOUTUBE, "com.netflix.ninja",
+            "com.amazon.amazonvideo.livingroom", "in.startv.hotstar", "com.spotify.tv.android", "com.android.vending");
+
+    /** Genre tiles: key in the Xperience catalog ids, label, and the expressive shape (lobes, depth). */
+    public static final String[][] GENRES = {
+            {"action", "Action"}, {"comedy", "Comedy"}, {"drama", "Drama"}, {"thriller", "Thriller"},
+            {"scifi", "Sci-Fi"}, {"horror", "Horror"}, {"romance", "Romance"}, {"crime", "Crime"},
+            {"bollywood", "Bollywood"}, {"animation", "Animated"}, {"documentary", "Documentary"},
+            {"fantasy", "Fantasy"}, {"mystery", "Mystery"}, {"family", "Family"}, {"anime", "Anime"}};
+
+    public static final class Item {
+        public String title, subtitle, meta, description, genre;
+        public String poster, backdrop, wide;   // wide = landscape still
+        public String backdropAlt;              // the picture to use when backdrop can't be had
+        public String logo;                     // the title's logo (transparent PNG), when the catalog has one
+        public float progress = -1;
+        public Intent intent;                   // what OK on the card does
+        public Intent play, details, trailer;   // the hero's button group
+        public Drawable icon;
+        public boolean banner;
+        public String action;                   // in-launcher actions: "apps" (open the Apps tab), "genre"
+        public boolean channelLogo;             // wide is a channel logo: fit on a tile, never cropped
+        public String chip, playLabel;          // the hero's chip and Play button, when not the defaults
+    }
+
+    public static final class Row {
+        public final String title;
+        public final int kind;
+        public List<Item> items;       // null while loading
+        public String note;            // small text after the row title
+        public Row(String title, int kind) { this.title = title; this.kind = kind; }
+    }
+
+    /** LAND: 16:9 title card. CONTINUE: still + info below. APP: landscape banner. GENRE: expressive tile. */
+    public static final int LAND = 0, CONTINUE = 1, APP = 2, FEATURE = 3, GENRE = 4;
+    /** A movie or show: only its landscape artwork, with the title's logo drawn into it. */
+    public static final int TITLE = 5;
+
+    static boolean demo(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DEMO, false);
+    }
+
+    static void setDemo(Context c, boolean on) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DEMO, on).apply();
+    }
+
+    // ---------------- Xperience ----------------
+
+    /** Saves the add-on's manifest link on this TV only. Accepts https links ending in /manifest.json. */
+    public static boolean setXperience(Context c, String url) {
+        if (url == null || !url.startsWith("https://") || !url.endsWith("/manifest.json")) return false;
+        String old = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_XP, url).apply();
+        if (!url.equals(old)) { clearXpCache(c); bumpSettings(c); }
+        return true;
+    }
+
+    public static boolean hasXperience(Context c) {
+        return demo(c) || c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null) != null;
+    }
+
+    /** One catalog, at most 30 titles. Disk-cached for an hour; a stale copy is used when the network fails. */
+    public static List<Item> xperience(Context c, String type, String catalog) {
+        String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
+        List<Item> out = new ArrayList<>();
+        if (demo(c)) return parse(sample(c, type, catalog), type, catalog, true);
+        if (manifest == null) return out;
+        File dir = new File(c.getCacheDir(), "xp");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        File f = new File(dir, type + "_" + catalog.replaceAll("[^a-z0-9_]", "") + ".json");
+        String json = null;
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < TTL) json = read(f);
+        if (json == null) {
+            String base = manifest.substring(0, manifest.length() - "manifest.json".length());
+            json = fetch(base + "catalog/" + type + "/" + catalog + ".json");
+            if (json != null) write(f, json);
+            else if (f.exists()) json = read(f);
+        }
+        return parse(json, type, catalog, false);
+    }
+
+    /**
+     * Typed search, by Stremio's add-on standard: the catalogs whose manifest entry takes a "search" extra are
+     * asked for catalog/{type}/{id}/search={query}.json. The first such catalog of the type answers (movie or
+     * series). The manifest is cached on disk for a day. Empty when Xperience has no searchable catalog.
+     */
+    public static List<Item> search(Context c, String type, String query) {
+        List<Item> out = new ArrayList<>();
+        if (query == null || query.trim().length() < 2) return out;
+        String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
+        if (demo(c)) {                                  // sample mode: filter the sample catalogs by name
+            String q = query.trim().toLowerCase(Locale.ROOT);
+            for (Item it : parse(sample(c, type, "search"), type, "search", false))
+                if (it.title != null && it.title.toLowerCase(Locale.ROOT).contains(q)) out.add(it);
+            return out;
+        }
+        if (manifest == null) return out;
+        File f = new File(new File(c.getCacheDir(), "xp"), "manifest.json");
+        String m = f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * TTL ? read(f) : null;
+        if (m == null) {
+            m = fetch(manifest);
+            if (m != null) { //noinspection ResultOfMethodCallIgnored
+                f.getParentFile().mkdirs(); write(f, m); }
+            else if (f.exists()) m = read(f);
+        }
+        String catalog = searchCatalog(m, type);
+        if (catalog == null) return out;
+        try {
+            String base = manifest.substring(0, manifest.length() - "manifest.json".length());
+            String q = java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20");
+            return parse(fetch(base + "catalog/" + type + "/" + catalog + "/search=" + q + ".json"), type, catalog, false);
+        } catch (Exception e) {
+            Log.w(TAG, "search: " + e.getClass().getSimpleName());
+            return out;
+        }
+    }
+
+    /** The id of the manifest's first catalog of this type that can search, or null. */
+    static String searchCatalog(String manifestJson, String type) {
+        if (manifestJson == null) return null;
+        try {
+            JSONArray cats = new JSONObject(manifestJson).optJSONArray("catalogs");
+            if (cats == null) return null;
+            for (int i = 0; i < cats.length(); i++) {
+                JSONObject cat = cats.getJSONObject(i);
+                if (!type.equals(cat.optString("type"))) continue;
+                boolean can = false;
+                JSONArray extra = cat.optJSONArray("extra");
+                if (extra != null) for (int j = 0; j < extra.length(); j++)
+                    if ("search".equals(extra.getJSONObject(j).optString("name"))) can = true;
+                JSONArray supported = cat.optJSONArray("extraSupported");   // the older form
+                if (supported != null) for (int j = 0; j < supported.length(); j++)
+                    if ("search".equals(supported.optString(j))) can = true;
+                if (can) return cat.optString("id", null);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "manifest: " + e.getClass().getSimpleName());
+        }
+        return null;
+    }
+
+    /** Installed apps whose name contains the query, for the search page. */
+    public static List<Item> searchApps(Context c, String query) {
+        List<Item> out = new ArrayList<>();
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) return out;
+        for (Item it : apps(c)) if (it.title != null && it.title.toLowerCase(Locale.ROOT).contains(q)) out.add(it);
+        return out;
+    }
+
+    /**
+     * Sample mode: catalogs copied to the app's external files folder (adb push ... /sdcard/Android/data/
+     * com.gathin.tvhome/files/sample/movie_trending_movies.json). A catalog without its own file borrows
+     * another of the same type, rotated so rows differ.
+     */
+    private static String sample(Context c, String type, String catalog) {
+        File d = c.getExternalFilesDir("sample");
+        if (d == null) return null;
+        File f = new File(d, type + "_" + catalog + ".json");
+        if (f.exists()) return read(f);
+        File[] all = d.listFiles((dir, n) -> n.startsWith(type + "_") && n.endsWith(".json"));
+        if (all == null || all.length == 0) return null;
+        Arrays.sort(all);
+        return read(all[Math.abs(catalog.hashCode()) % all.length]);
+    }
+
+    private static List<Item> parse(String json, String type, String catalog, boolean rotate) {
+        List<Item> out = new ArrayList<>();
+        if (json == null) return out;
+        try {
+            JSONArray metas = new JSONObject(json).optJSONArray("metas");
+            if (metas == null) return out;
+            for (int i = 0; i < metas.length() && out.size() < 30; i++) {
+                JSONObject m = metas.getJSONObject(i);
+                String id = m.optString("id"), t = m.optString("type", type);
+                if (id.isEmpty()) continue;
+                Item it = new Item();
+                it.title = m.optString("name");
+                it.poster = opt(m, "poster");
+                it.backdrop = opt(m, "background");
+                it.wide = it.backdrop != null ? it.backdrop : it.poster;
+                it.logo = titleLogo(opt(m, "logo"), id);
+                it.description = opt(m, "description");
+                it.genre = genres(m.opt("genres"));
+                String year = opt(m, "releaseInfo");
+                if (year != null && year.endsWith("-")) year = year.substring(0, year.length() - 1) + "–now";
+                it.meta = join(" • ", year, it.genre,
+                        m.optString("imdbRating", "").isEmpty() ? null : "★ " + m.optString("imdbRating"));
+                it.details = nuvioDetail(id, t, it.title, it.poster, it.backdrop);
+                it.play = "movie".equals(t) ? nuvioStream(id, t, it.title, it.poster, it.backdrop) : it.details;
+                it.trailer = trailer(m.optJSONArray("trailers"));
+                it.intent = it.details;
+                out.add(it);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "catalog " + catalog + ": " + e);
+        }
+        if (rotate && out.size() > 1) java.util.Collections.rotate(out, catalog.hashCode() % out.size());
+        return out;
+    }
+
+    /** The logo the source gave, else metahub's (the public logo host Stremio add-ons use) for an IMDb id. */
+    private static String titleLogo(String given, String id) {
+        if (given != null && given.startsWith("http")) return given;
+        String imdb = imdbId(id);
+        return imdb == null ? null : "https://images.metahub.space/logo/medium/" + imdb + "/img";
+    }
+
+    /** The IMDb id a content id is or starts with (tt0460649, tt0460649:5:12), or null. */
+    private static String imdbId(String id) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(tt\\d{5,10})\\b").matcher(id == null ? "" : id);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static String opt(JSONObject m, String k) {
+        String v = m.optString(k, "");
+        return v.isEmpty() || "null".equals(v) ? null : v;
+    }
+
+    /** Opens the title's page in Nuvio, even when Nuvio is already running (clear-task makes it a fresh launch). */
+    static Intent nuvioDetail(String id, String type, String name, String poster, String backdrop) {
+        Intent i = new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(NUVIO, "com.nuvio.tv.MainActivity"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("contentId", id)
+                .putExtra("contentType", type);
+        if (name != null) i.putExtra("name", name);
+        if (poster != null) i.putExtra("poster", poster);
+        if (backdrop != null) i.putExtra("backdrop", backdrop);
+        return i;
+    }
+
+    /** Nuvio's stream picker for a movie, the route its own Continue watching rows use. */
+    static Intent nuvioStream(String id, String type, String name, String poster, String backdrop) {
+        return nuvioDetail(id, type, name, poster, backdrop).putExtra("videoId", id).putExtra("launchMode", "stream");
+    }
+
+    private static Intent trailer(JSONArray trailers) {
+        if (trailers == null) return null;
+        for (int i = 0; i < trailers.length(); i++) {
+            JSONObject t = trailers.optJSONObject(i);
+            String src = t == null ? null : t.optString("source", null);
+            if (src != null && src.matches("[A-Za-z0-9_-]{6,20}"))
+                return new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + src))
+                        .setPackage(YOUTUBE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        return null;
+    }
+
+    private static String genres(Object g) {
+        if (g == null) return null;
+        List<String> l = new ArrayList<>();
+        if (g instanceof JSONArray) {
+            JSONArray a = (JSONArray) g;
+            for (int i = 0; i < a.length(); i++) l.add(a.optString(i));
+        } else {
+            for (String s : String.valueOf(g).replaceAll("[\\[\\]'\"]", "").split(",")) if (!s.trim().isEmpty()) l.add(s.trim());
+        }
+        return l.isEmpty() ? null : String.join(" · ", l.subList(0, Math.min(2, l.size())));
+    }
+
+    /** The genre tiles, each with the backdrop of its top title as artwork. */
+    public static List<Item> genres(Context c) {
+        List<Item> out = new ArrayList<>();
+        for (String[] g : GENRES) {
+            Item it = new Item();
+            it.title = g[1];
+            it.genre = g[0];
+            it.action = "genre";
+            it.meta = "Movies & shows";
+            it.description = "Browse " + g[1].toLowerCase(Locale.ROOT) + " movies and shows.";
+            List<Item> top = xperience(c, "movie", "genre_" + g[0] + "_movies");
+            if (!top.isEmpty()) { it.backdrop = top.get(0).backdrop; it.wide = top.get(0).wide; }
+            out.add(it);
+        }
+        return out;
+    }
+
+    // ---------------- TV provider: Nuvio Continue watching ----------------
+
+    public static List<Item> nuvioContinue(Context c) {
+        if (demo(c)) return sampleContinue(c);
+        String[] proj = {"package_name", "title", "episode_title", "season_display_number", "episode_display_number",
+                "poster_art_uri", "intent_uri", "last_engagement_time_utc_millis", "last_playback_position_millis",
+                "duration_millis"};
+        List<Object[]> rows = new ArrayList<>();
+        try (Cursor cur = c.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, proj, null, null, null)) {
+            while (cur != null && cur.moveToNext()) {
+                if (!NUVIO.equals(cur.getString(0))) continue;
+                rows.add(new Object[]{cur.getString(1), cur.getString(2), cur.getString(3), cur.getString(4),
+                        cur.getString(5), cur.getString(6), cur.getLong(7), cur.getLong(8), cur.getLong(9)});
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "watch next: " + e);
+        }
+        rows.sort((a, b) -> Long.compare((Long) b[6], (Long) a[6]));
+        List<Item> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Object[] r : rows) {
+            String title = (String) r[0];
+            long pos = (Long) r[7], dur = (Long) r[8];
+            if (title == null || !seen.add(title)) continue;
+            if (dur > 0 && pos > dur * 0.97) continue;                  // finished
+            Intent i = safeIntent((String) r[5], NUVIO);
+            if (i == null) continue;
+            Item it = new Item();
+            it.title = title;
+            String ep = r[2] != null ? "S" + r[2] + " E" + r[3] : null;
+            it.subtitle = join(" · ", ep, (String) r[1]);
+            it.poster = (String) r[4];
+            it.backdrop = i.getStringExtra("backdrop");
+            it.wide = it.backdrop != null ? it.backdrop : it.poster;
+            it.progress = dur > 0 ? Math.max(0.02f, pos / (float) dur) : -1;
+            it.meta = dur > 0 && pos > 0 ? left(dur - pos) : "Next up";
+            it.description = it.subtitle;
+            it.intent = i;
+            it.play = i;
+            String id = i.getStringExtra("contentId"), type = i.getStringExtra("contentType");
+            if (id != null && type != null) it.details = nuvioDetail(id, type, title, it.poster, it.backdrop);
+            it.logo = titleLogo(i.getStringExtra("logo"), id);
+            // A show: its own artwork, not a still from the episode (which stays as the fallback, and on cards).
+            String imdb = "movie".equals(type) || !opt(c, "show_art", true) ? null : imdbId(id);
+            if (imdb != null) {
+                it.backdropAlt = it.wide;
+                it.backdrop = "https://images.metahub.space/background/medium/" + imdb + "/img";
+            }
+            out.add(it);
+        }
+        return out;
+    }
+
+    private static List<Item> sampleContinue(Context c) {
+        List<Item> src = xperience(c, "series", "recs_series_for_you");
+        List<Item> out = new ArrayList<>();
+        float[] p = {.72f, .38f, .15f, .88f, .55f, .3f};
+        for (int i = 0; i < Math.min(6, src.size()); i++) {
+            Item it = src.get(i);
+            it.progress = p[i];
+            it.subtitle = "S1 E" + (i + 2) + " · Sample episode";
+            it.meta = (int) ((1 - p[i]) * 45) + "m left";
+            out.add(it);
+        }
+        return out;
+    }
+
+    private static String left(long ms) {
+        long m = Math.max(1, ms / 60000);
+        return (m >= 60 ? (m / 60) + "h " + (m % 60) + "m" : m + "m") + " left";
+    }
+
+    // ---------------- TV provider: YouTube preview channels ----------------
+
+    /** YouTube's channels as rows, Subscriptions first. */
+    /** For you's last row: only YouTube's Subscriptions channel (no Recommended), as title cards. */
+    public static List<Item> youtubeSubscriptions(Context c) {
+        for (Row r : youtube(c, 99))
+            if (r.title.toLowerCase(Locale.ROOT).contains("subscription")) return r.items;
+        return new ArrayList<>();
+    }
+
+    public static List<Row> youtube(Context c, int maxRows) {
+        if (demo(c)) {
+            Row r = new Row("YouTube · Subscriptions (sample)", LAND);
+            r.items = xperience(c, "movie", "trending_movies");
+            List<Row> l = new ArrayList<>();
+            if (!r.items.isEmpty()) l.add(r);
+            return l;
+        }
+        Map<Long, String> names = new LinkedHashMap<>();
+        try (Cursor cur = c.getContentResolver().query(TvContract.Channels.CONTENT_URI,
+                new String[]{"_id", "package_name", "display_name"}, null, null, null)) {
+            while (cur != null && cur.moveToNext())
+                if (YOUTUBE.equals(cur.getString(1))) names.put(cur.getLong(0), cur.getString(2));
+        } catch (Exception e) {
+            Log.w(TAG, "channels: " + e);
+        }
+        Map<Long, List<Item>> byChannel = new LinkedHashMap<>();
+        try (Cursor cur = c.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,
+                new String[]{"package_name", "channel_id", "title", "poster_art_uri", "intent_uri", "duration_millis",
+                        "short_description", "thumbnail_uri"}, null, null, null)) {
+            while (cur != null && cur.moveToNext()) {
+                if (!YOUTUBE.equals(cur.getString(0))) continue;
+                Intent i = safeIntent(cur.getString(4), YOUTUBE);
+                if (i == null) continue;
+                Item it = new Item();
+                it.title = cur.getString(2);
+                it.poster = cur.getString(3) != null ? cur.getString(3) : cur.getString(7);   // some videos only set a thumbnail
+                it.wide = it.poster;
+                it.backdrop = it.poster;
+                long d = cur.getLong(5);
+                it.meta = d >= 60000 ? join(" • ", "YouTube", d >= 3600000 ? (d / 3600000) + "h " + (d / 60000 % 60) + "m" : (d / 60000) + " min") : "YouTube";
+                it.description = cur.getString(6);
+                it.intent = i;
+                it.play = i;
+                List<Item> l = byChannel.get(cur.getLong(1));
+                if (l == null) byChannel.put(cur.getLong(1), l = new ArrayList<>());
+                if (l.size() < 25) l.add(it);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "preview programs: " + e);
+        }
+        List<Row> rows = new ArrayList<>();
+        for (Map.Entry<Long, List<Item>> e : byChannel.entrySet()) {
+            String n = names.get(e.getKey());
+            Row r = new Row(n == null ? "YouTube" : "YouTube · " + n, LAND);
+            r.items = e.getValue();
+            if (n != null && n.toLowerCase(Locale.ROOT).contains("subscription")) rows.add(0, r); else rows.add(r);
+        }
+        return rows.size() > maxRows ? rows.subList(0, maxRows) : rows;
+    }
+
+    /**
+     * Parses another app's deep link and keeps it pointed at that app: no selector, no URI grants, and an
+     * explicit component may only name the publishing package.
+     */
+    static Intent safeIntent(String uri, String pkg) {
+        if (uri == null) return null;
+        try {
+            Intent i = uri.startsWith("intent:") ? Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)
+                    : new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+            i.setSelector(null);
+            i.setFlags(i.getFlags() & ~(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION));
+            ComponentName cn = i.getComponent();
+            if (cn != null && !pkg.equals(cn.getPackageName())) return null;
+            if (cn == null) i.setPackage(pkg);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return i;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---------------- apps ----------------
+
+    /** Installed TV apps as landscape banners, your sources first. */
+    public static List<Item> apps(Context c) {
+        PackageManager pm = c.getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+        List<Item> out = new ArrayList<>();
+        for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+            ActivityInfo a = ri.activityInfo;
+            if (c.getPackageName().equals(a.packageName)) continue;
+            Item it = new Item();
+            it.title = String.valueOf(ri.loadLabel(pm));
+            it.subtitle = a.packageName;
+            Drawable banner = a.loadBanner(pm);
+            if (banner == null) banner = a.applicationInfo.loadBanner(pm);
+            it.banner = banner != null;
+            it.icon = banner != null ? banner : ri.loadIcon(pm);
+            it.meta = "App";
+            it.intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                    .setComponent(new ComponentName(a.packageName, a.name))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            it.play = it.intent;
+            out.add(it);
+        }
+        List<String> mine = appOrder(c);              // the order you set with Move, then the default
+        out.sort((x, y) -> {
+            int a = rank(mine, x.subtitle), b = rank(mine, y.subtitle);
+            return a != b ? Integer.compare(a, b) : x.title.compareToIgnoreCase(y.title);
+        });
+        return out;
+    }
+
+    /** The TV apps' package names in the order the rows show them (no icons loaded): what Move reorders. */
+    public static List<String> appPackages(Context c) {
+        PackageManager pm = c.getPackageManager();
+        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
+        List<String[]> l = new ArrayList<>();
+        for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+            if (c.getPackageName().equals(ri.activityInfo.packageName)) continue;
+            l.add(new String[]{ri.activityInfo.packageName, String.valueOf(ri.loadLabel(pm))});
+        }
+        List<String> mine = appOrder(c);
+        l.sort((x, y) -> {
+            int a = rank(mine, x[0]), b = rank(mine, y[0]);
+            return a != b ? Integer.compare(a, b) : x[1].compareToIgnoreCase(y[1]);
+        });
+        List<String> out = new ArrayList<>();
+        for (String[] x : l) out.add(x[0]);
+        return out;
+    }
+
+    private static int rank(List<String> mine, String pkg) {
+        int m = mine.indexOf(pkg);
+        if (m >= 0) return m;
+        int d = APP_ORDER.indexOf(pkg);
+        return d >= 0 ? 1000 + d : 2000;
+    }
+
+    /** Package names in the order set with Move in the app menu; empty until then. */
+    public static List<String> appOrder(Context c) {
+        String s = c.getSharedPreferences("m3", Context.MODE_PRIVATE).getString("app_order", "");
+        return s.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(s.split(",")));
+    }
+
+    public static void setAppOrder(Context c, List<String> pkgs) {
+        c.getSharedPreferences("m3", Context.MODE_PRIVATE).edit().putString("app_order", String.join(",", pkgs)).apply();
+    }
+
+    /** Live TV apps the setup wizard suggests first, when installed. */
+    public static final List<String> KNOWN_LIVE = Arrays.asList(TIVIMATE, "studio.scillarium.ottnavigator",
+            "se.hedekonsult.sparkle", "com.nst.iptvsmarterstvbox", "com.google.android.tv", "com.android.tv",
+            "com.mediatek.wwtv.tvcenter");
+
+    /** The Live TV apps chosen in setup, installed ones only. Before setup, Sparkle TV and TiviMate (this fork's TV). */
+    public static List<String> liveApps(Context c) {
+        String s = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("live_apps", null);
+        List<String> l = s == null ? new ArrayList<>(Arrays.asList(SPARKLE, TIVIMATE))
+                : s.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(s.split(",")));
+        List<String> out = new ArrayList<>();
+        for (String p : l) if (launchIntent(c, p) != null) out.add(p);
+        return out;
+    }
+
+    public static void setLiveApps(Context c, List<String> pkgs) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("live_apps", String.join(",", pkgs)).apply();
+    }
+
+    static Intent launchIntent(Context c, String pkg) {
+        Intent i = c.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+        return i != null ? i : c.getPackageManager().getLaunchIntentForPackage(pkg);
+    }
+
+    /** The Live tab's card for one Live TV app. */
+    public static Item liveApp(Context c, String pkg) {
+        Intent i = launchIntent(c, pkg);
+        if (i == null) return null;
+        PackageManager pm = c.getPackageManager();
+        String name = pkg;
+        try { name = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0))); } catch (PackageManager.NameNotFoundException ignored) { }
+        Item it = new Item();
+        it.title = name;
+        it.subtitle = "Opens " + name;
+        it.meta = "Live TV • " + name;
+        it.description = "Your channels and guide in " + name + ".";
+        try {
+            it.icon = pm.getApplicationBanner(pkg);
+            it.banner = it.icon != null;
+            if (it.icon == null) it.icon = pm.getApplicationIcon(pkg);
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        it.intent = i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        it.play = it.intent;
+        return it;
+    }
+
+    /**
+     * The channels last watched in the Live TV apps, from the "Recent channels" row each publishes to the home
+     * screen (Sparkle TV does; TiviMate publishes nothing). Newest first, by the row's weight. Each opens its channel.
+     */
+    public static List<Item> recentChannels(Context c) {
+        List<String> apps = liveApps(c);
+        Map<Long, String> rowApp = new HashMap<>();
+        try (Cursor cur = c.getContentResolver().query(TvContract.Channels.CONTENT_URI,
+                new String[]{"_id", "package_name", "display_name", "type"}, null, null, null)) {
+            while (cur != null && cur.moveToNext()) {
+                String pkg = cur.getString(1), name = cur.getString(2);
+                if (apps.contains(pkg) && TvContract.Channels.TYPE_PREVIEW.equals(cur.getString(3)) && name != null
+                        && name.toLowerCase(Locale.ROOT).contains("recent")) rowApp.put(cur.getLong(0), pkg);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "live channels: " + e);
+        }
+        List<Object[]> found = new ArrayList<>();
+        if (!rowApp.isEmpty()) try (Cursor cur = c.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,
+                new String[]{"channel_id", "title", "poster_art_uri", "logo_uri", "intent_uri", "short_description",
+                        "weight", "_id"}, null, null, null)) {
+            while (cur != null && cur.moveToNext()) {
+                String pkg = rowApp.get(cur.getLong(0)), title = cur.getString(1);
+                if (pkg == null || title == null || title.startsWith("Play this to learn")) continue;   // Sparkle's own ad
+                Intent i = safeIntent(cur.getString(4), pkg);
+                if (i == null) continue;
+                Item it = new Item();
+                it.title = title;
+                it.wide = cur.getString(3) != null ? cur.getString(3) : cur.getString(2);
+                it.channelLogo = true;
+                it.meta = appLabel(c, pkg);
+                it.description = cur.getString(5);
+                it.chip = "RECENT CHANNEL · " + it.meta.toUpperCase(Locale.ROOT);
+                it.playLabel = "Watch";
+                it.intent = i;
+                it.play = i;
+                found.add(new Object[]{it, cur.getInt(6), cur.getLong(7)});
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "recent channels: " + e);
+        }
+        // Sparkle refreshes its row some time after a channel change; Now Playing tells us at once (seen()).
+        Map<String, ?> seen = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getAll();
+        for (Object[] f : found) {
+            Object t = seen.get("seen_" + ((Item) f[0]).title.toLowerCase(Locale.ROOT));
+            if (t instanceof Long && (Long) t > (Integer) f[1]) f[1] = (int) (long) (Long) t;
+        }
+        found.sort((a, b) -> {
+            int w = Integer.compare((Integer) b[1], (Integer) a[1]);
+            return w != 0 ? w : Long.compare((Long) b[2], (Long) a[2]);
+        });
+        List<Item> out = new ArrayList<>();
+        for (Object[] f : found) out.add((Item) f[0]);
+        return out;
+    }
+
+    /** A Live TV app is playing this channel now (from Now Playing): it moves to the front of Recent channels. */
+    public static void seen(Context c, String channel) {
+        if (channel == null || channel.isEmpty()) return;
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong("seen_" + channel.toLowerCase(Locale.ROOT), System.currentTimeMillis() / 1000).apply();
+    }
+
+    static String appLabel(Context c, String pkg) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (PackageManager.NameNotFoundException e) {
+            return pkg;
+        }
+    }
+
+    public static Item tivimate(Context c) {
+        return liveApp(c, TIVIMATE);
+    }
+
+    // ---------------- launcher settings (M3Settings) ----------------
+
+    /** For you rows that can be hidden in Launcher settings: key, title. */
+    public static final String[][] FOR_YOU_ROWS = {
+            {"row_movies", "For you · Movies"}, {"row_shows", "For you · Shows"}, {"row_genres", "Browse by genre"},
+            {"row_top_movies", "Top 10 movies today"}, {"row_more_movies", "More like what you watched"},
+            {"row_top_shows", "Top 10 shows today"}, {"row_more_shows", "More shows like what you watched"},
+            {"row_youtube", "YouTube · Subscriptions"}};
+
+    /** Accent choices: name, hue (-1: from the artwork, as before). */
+    public static final String[][] ACCENTS = {{"From artwork", "-1"}, {"Lavender", "252"}, {"Blue", "215"},
+            {"Teal", "175"}, {"Green", "130"}, {"Amber", "40"}, {"Rose", "340"}};
+
+    public static boolean opt(Context c, String key, boolean def) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(key, def);
+    }
+
+    public static int optInt(Context c, String key, int def) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(key, def);
+    }
+
+    /** Saves a setting and marks Home for a rebuild when it next comes to the front. */
+    public static void setOpt(Context c, String key, Object v) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor e = p.edit();
+        if (v instanceof Boolean) e.putBoolean(key, (Boolean) v); else e.putInt(key, (Integer) v);
+        e.putInt("settings_rev", p.getInt("settings_rev", 0) + 1).apply();
+    }
+
+    public static int settingsRev(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("settings_rev", 0);
+    }
+
+    public static void bumpSettings(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        p.edit().putInt("settings_rev", p.getInt("settings_rev", 0) + 1).apply();
+    }
+
+    public static void clearXperience(Context c) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_XP).apply();
+        clearXpCache(c);
+        bumpSettings(c);
+    }
+
+    /** Catalogs cached from the old link would show for up to an hour: drop them when the link changes. */
+    private static void clearXpCache(Context c) {
+        File[] old = new File(c.getCacheDir(), "xp").listFiles();
+        if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+    }
+
+    public static void resetAppOrder(Context c) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("app_order").apply();
+        bumpSettings(c);
+    }
+
+    /** First-run setup (the general edition's wizard) has been finished or skipped. */
+    public static boolean setupDone(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("setup_done", false);
+    }
+
+    public static void setSetupDone(Context c) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("setup_done", true).apply();
+    }
+
+    // ---------------- io ----------------
+
+    static String join(String sep, String... parts) {
+        StringBuilder b = new StringBuilder();
+        for (String p : parts) {
+            if (p == null || p.isEmpty() || "null".equals(p)) continue;
+            if (b.length() > 0) b.append(sep);
+            b.append(p);
+        }
+        return b.length() == 0 ? null : b.toString();
+    }
+
+    private static String fetch(String url) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(15000);
+            c.setRequestProperty("Accept", "application/json");
+            try {
+                if (c.getResponseCode() != 200) return null;
+                byte[] b = M3Images.readAll(c.getInputStream());
+                return b == null ? null : new String(b, StandardCharsets.UTF_8);
+            } finally {
+                c.disconnect();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "fetch failed: " + e.getClass().getSimpleName());   // never log the link: it carries a token
+            return null;
+        }
+    }
+
+    private static String read(File f) {
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] b = M3Images.readAll(in);
+            return b == null ? null : new String(b, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void write(File f, String s) {
+        try (FileOutputStream out = new FileOutputStream(f)) {
+            out.write(s.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+}

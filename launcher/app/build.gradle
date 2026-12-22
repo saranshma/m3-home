@@ -18,6 +18,9 @@ android {
         // BOOT_LISTING=1 (build-and-install): builds BootListing enabled, for Hisense's Launch Management (#3304).
         manifestPlaceholders = [
             bootListing: providers.gradleProperty('bootListing').getOrElse('false'),
+            // -PlauncherLabel: a name of its own, for a second copy installed beside this one (with
+            // launcherApplicationId), such as a test of the general edition's setup. Default: the usual name.
+            launcherLabel: providers.gradleProperty('launcherLabel').getOrElse('@string/app_name'),
             // On Xiaomi MFTP0 (Android 9) PowerManagerService's STR handler force-stops every
             // process whose name has no colon. Running the launcher in a private ":home" process
             // makes canBeKilledBySTR return false, so it survives standby (#1434).
@@ -34,6 +37,14 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Sideloaded over ADB, never published: sign with the debug key so it installs over a debug build.
             signingConfig signingConfigs.debug
+        }
+        // M3 Home's general edition: the release build with a first-run setup wizard and no TV-specific remote
+        // mappings (src/general). ./gradlew assembleGeneral -> app/build/outputs/apk/general/app-general.apk
+        general {
+            initWith release
+            matchingFallbacks = ['release']
+            versionNameSuffix '-general'
+            manifestPlaceholders = [launcherLabel: providers.gradleProperty('launcherLabel').getOrElse('M3 Home')]
         }
     }
 

@@ -1,0 +1,95 @@
+# M3 Home
+
+A Material 3 Expressive home screen for Android TV and Google TV. It is a fork of
+[Gathin23/cleanyourtv](https://github.com/Gathin23/cleanyourtv) with a new launcher on top.
+
+**[Download the APK](https://github.com/saranshma/m3-home/releases/latest)** ·
+[Setup guide](../docs/m3-home/SETUP.md) · [Set it up with an AI assistant](../docs/m3-home/PROMPT.md) ·
+[The original cleanyourtv README](../README.md)
+
+## What it does
+
+- **Continue watching** from [Nuvio](https://nuvio.tv) fills the top of the screen, with each title's own artwork
+  and logo. Left and Right change the title, OK resumes it, and holding OK opens more choices.
+- **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on.
+- **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV also gives a Recent channels row.
+- **YouTube subscriptions** appear as a row of videos.
+- **Now Playing** shows what Spotify and other apps are playing, with play, pause and next.
+- **Colours follow the artwork**, or stay on one you choose. A full-screen backdrop or a card, a pure black
+  background, title logos and the rows on For you are all in Launcher settings.
+- **Hold OK on an app** to move it, uninstall it, stop its background processes or open App info.
+
+M3 Home has no movies, shows or channels of its own, and it doesn't play video. It shows what your apps and add-on
+provide and opens them.
+
+## Install it
+
+You need Android 8 or newer. Samsung, LG, Roku and Fire TV aren't supported.
+
+1. On the TV, download the APK from the [latest release](https://github.com/saranshma/m3-home/releases/latest),
+   for example with the Downloader app, and install it.
+2. Open **M3 Home** from the TV's app list. The setup wizard starts.
+3. Follow its four steps: Nuvio, Live TV apps, Xperience and the Home button.
+
+For the Home button you choose one of two ways:
+
+| | A. Home button helper | B. The real Home |
+|---|---|---|
+| How | Turn on "M3 Home button" in Accessibility | M3 Home sets itself as Home through the TV's own debugging |
+| Developer options | Not needed | Needed once, then switched off again |
+| Good to know | The TV's own home may flash at start-up, and some updates switch the helper off | Most reliable; may ask to turn off the TV's own launcher |
+
+The [setup guide](../docs/m3-home/SETUP.md) covers each step, connecting Xperience, fixing problems and
+**how to remove M3 Home safely**. If you turned off the TV's own launcher, turn it back on before you uninstall.
+
+## Privacy
+
+There are no accounts, analytics or ads in M3 Home. This is what it uses the network for:
+
+- your Xperience add-on, for its lists and your searches;
+- the image hosts named by your add-on and apps, for posters and thumbnails;
+- `images.metahub.space`, for logos and artwork. It receives a title's public IMDb number.
+
+Your Xperience link is private: anyone who has it can use your add-on. M3 Home keeps it in its own storage on the
+TV and doesn't log it. Don't post it in an issue or a screenshot.
+
+The Home button helper is an accessibility service, so Android shows a broad warning when you turn it on. It is
+there to notice the Home button and the TV's own home screen, then open M3 Home. The code is in
+[HomeKeyService.java](../launcher/app/src/main/java/com/gathin/tvhome/HomeKeyService.java).
+
+## Build it yourself
+
+You need JDK 17 and the Android SDK (platform 34, build-tools 34.0.0).
+
+```bash
+git clone https://github.com/saranshma/m3-home
+cd m3-home/launcher
+./gradlew assembleGeneral
+```
+
+The APK is `app/build/outputs/apk/general/app-general.apk`.
+
+| Build | For |
+|---|---|
+| `assembleGeneral` | Any TV. Starts with the setup wizard. This is the one in Releases. |
+| `assembleRelease` | One particular TV, set up over ADB. It has no first-run wizard and carries button codes for a TCL remote in `config.xml`. |
+
+The M3 Home code is in `launcher/app/src/main/java/com/gathin/tvhome/m3/`. Don't use `launcher/build-and-install.sh`
+for M3 Home: it still sets up the original launcher.
+
+Seven of the original project's Python tests fail here by design. They check that the launcher has no network access,
+that its original Home screen is the one in use, and one default setting. M3 Home changes all three.
+
+## Tested on
+
+A TCL Google TV on Android 14. Other TVs may behave differently, mostly around the Home button.
+
+## Credits and licence
+
+- [cleanyourtv](https://github.com/Gathin23/cleanyourtv) by Gathin and contributors: the base launcher, the TV lists
+  and the tools. MIT licence, see [LICENSE](../LICENSE).
+- [Roboto Flex](https://github.com/googlefonts/roboto-flex), under the
+  [SIL Open Font License](../launcher/app/src/main/assets/fonts/RobotoFlex-OFL.txt).
+
+M3 Home is a personal project. It isn't affiliated with Google, Nuvio, Xperience, TiviMate, Sparkle TV, YouTube or
+Spotify.

@@ -113,6 +113,14 @@
          fallback. See CoocaaSources and examples/skyworth-7s60-a5. -->
     <bool name="coocaa_sources">false</bool>
 
+    <!-- M3 Home: the top of each tab as a full-screen backdrop behind everything, fading away once you move
+         past the apps row, instead of a rounded card. Off: the card. -->
+    <bool name="m3_hero_full_bleed">true</bool>
+
+    <!-- M3 Home: open the setup wizard (Nuvio, Live TV apps, Xperience, the Home button) on first run. On in the
+         general edition (assembleGeneral, src/general/res/values/config.xml), off in builds made for one TV. -->
+    <bool name="m3_setup_wizard">false</bool>
+
     <!-- Inputs menu: HDMI and AV rows normally open with ACTION_VIEW on the input's channel URI, which the
          Live TV app handles. Where nothing answers that, this action is sent with the same URI instead
          (XGIMI projectors: com.xgimi.action.hdmiPlayer). Written as "package/.Activity" it names the vendor's
@@ -212,7 +220,7 @@
          off the enabled list. true: Home puts the helpers that were running back when it starts; one turned off in
          Settings stays off. Needs WRITE_SECURE_SETTINGS, which build-and-install grants with RESTORE_KEY_SERVICES=1
          (-RestoreKeyServices on Windows) and takes back on an install without it. Can also be set with "restore_key_services": true in a theme's config.json. -->
-    <bool name="restore_key_services">false</bool>
+    <bool name="restore_key_services">true</bool>
 
     <!-- More remote buttons that open the input switcher, by Android keycode (INPUT_KEY_SERVICE=1
          build-and-install.sh; KEYCODE_TV always does). For buttons only a disabled app answered: the Xiaomi
@@ -261,6 +269,13 @@
          where the firmware hands KEYCODE_GUIDE (172) to the stock launcher and no app ever receives it. Leave empty
          to omit. -->
     <string-array name="app_keys" translatable="false">
+        <!-- TCL Smart TV Pro (G08, Google TV 14): every app button is scanCode 240, told apart by keycode. -->
+        <item>4062:com.netflix.ninja</item>
+        <item>4099:com.amazon.amazonvideo.livingroom</item>
+        <item>190:com.google.android.youtube.tv</item>
+        <item>83:settings</item>
+        <item>4001:ar.tvplayer.tv</item>
+        <item>313:com.nuvio.app</item>
     </string-array>
 
     <!-- Package of the stock launcher, for TVs whose firmware turns it back on after it was disabled. XGIMI's

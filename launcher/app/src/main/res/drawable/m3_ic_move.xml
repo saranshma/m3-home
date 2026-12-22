@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A left-and-right arrow, for Move in the app menu (drawn for this launcher, in Material icon style). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8,7l-5,5 5,5v-4h8v4l5,-5 -5,-5v4H8V7z" />
+</vector>

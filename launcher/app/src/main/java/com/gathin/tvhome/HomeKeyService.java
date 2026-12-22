@@ -444,7 +444,7 @@ public class HomeKeyService extends AccessibilityService {
 
     private boolean isOwnHome(CharSequence pkg, CharSequence cls) {
         return pkg != null && cls != null && getPackageName().contentEquals(pkg)
-                && MainActivity.class.getName().contentEquals(cls);
+                && com.gathin.tvhome.m3.M3Home.class.getName().contentEquals(cls);   // M3 fork: M3Home is Home
     }
 
     /** stock_home_redirect: how long after a redirect the helper looks again, and how many times at most. */
@@ -468,7 +468,7 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     private void recheckRedirect() {
-        if (!redirectAgain(MainActivity.inFront, otherWindowSinceRedirect, rechecksLeft)) return;
+        if (!redirectAgain(com.gathin.tvhome.m3.M3Home.inFront, otherWindowSinceRedirect, rechecksLeft)) return;
         rechecksLeft--;
         openHome();
         handler.postDelayed(recheckRedirect, REDIRECT_RECHECK_MS);
@@ -623,7 +623,7 @@ public class HomeKeyService extends AccessibilityService {
     }
 
     private void openHome() {
-        Intent open = stockHomeStays() ? new Intent(this, MainActivity.class)
+        Intent open = stockHomeStays() ? new Intent(this, com.gathin.tvhome.m3.M3Home.class)
                 : new Intent(Intent.ACTION_MAIN).setPackage(getPackageName());
         startActivity(open.addCategory(Intent.CATEGORY_HOME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));

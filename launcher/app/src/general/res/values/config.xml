@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The general edition of M3 Home (./gradlew assembleGeneral): one APK for any Android TV, set up by its own
+     first-run wizard instead of an install script. Only what differs from src/main/res/values/config.xml is here. -->
+<resources>
+    <bool name="m3_setup_wizard">true</bool>
+    <!-- Remote button mappings belong to one TV model; the general edition maps none. -->
+    <string-array name="app_keys" translatable="false" />
+</resources>
