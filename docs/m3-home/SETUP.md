@@ -22,7 +22,7 @@ All of these are optional. M3 Home hides what it can't fill.
 
 | App | What it adds |
 |---|---|
-| [Nuvio for TV](https://github.com/NuvioMedia/NuvioTV/releases) | Continue watching, title pages and playback. Sign in and play something, so there is something to continue. |
+| Nuvio for TV, from Google Play or [GitHub](https://github.com/NuvioMedia/NuvioTV/releases), or a fork of it | Continue watching, title pages and playback. Sign in and play something, so there is something to continue. |
 | Xperience | The movie and show rows, the Movies and Shows tabs, and search. See the next step. |
 | TiviMate, Sparkle TV or another Live TV app | The Live tab. Only Sparkle TV shares its recent channels. |
 | YouTube for TV, signed in | The Subscriptions row. |
@@ -87,7 +87,8 @@ Continue watching, YouTube and Recent channels come from there.
 
 ![The setup wizard's welcome page, with Start and Skip setup](screenshots/setup-welcome.jpg)
 
-1. **Nuvio.** The wizard checks that it is installed.
+1. **Nuvio.** The wizard finds the Google Play version, the GitHub version and forks. If the TV has more than one, pick
+   the one you watch in. You can change it later under Launcher settings > Sources > Nuvio to use.
 2. **Live TV apps.** Tick the ones you use.
 3. **Connect Xperience.** Paste your link. It is far too long to type with a remote: open the Google TV app on
    your phone, choose its remote, and paste with the phone's keyboard.
@@ -157,6 +158,8 @@ that.
 | What you see | Try this |
 |---|---|
 | No Continue watching | Play something in Nuvio for a few minutes, then go back to Home. Check that M3 Home may read TV listings: Settings > Apps > M3 Home > Permissions. |
+| "Get Nuvio first", though a fork is installed | M3 Home knows a Nuvio by the `nuvio://` links it opens, or by its main screen's name. A fork that changed both can't be found: [open an issue](https://github.com/saranshma/m3-home/issues) with its name. |
+| Continue watching comes from the wrong Nuvio | Launcher settings > Sources > Nuvio to use. |
 | "XPERIENCE NOT CONNECTED" | Gear > Launcher settings > Xperience, and paste the link again. |
 | "That link didn't answer as an add-on" | Open the link in a browser. It should show text that mentions `catalogs`. Copy it again from Xperience's last step. |
 | Some rows are missing | They are empty, or the add-on changed less than an hour ago. See [which rows you get](#which-rows-you-get). |

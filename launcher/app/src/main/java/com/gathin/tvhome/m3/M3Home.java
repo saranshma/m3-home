@@ -115,6 +115,7 @@ public class M3Home extends Activity {
     private int swallowUp = -1;
     /** An uninstall dialog was opened: rebuild the app rows on return. */
     private boolean appsDirty;
+    private String nuvioSeen;                         // the Nuvio in use at the last check
     private final List<TabView> tabViews = new ArrayList<>();
     private final List<IconButton> iconButtons = new ArrayList<>();
     private LinearLayout tabBar, heroButtons;
@@ -269,6 +270,15 @@ public class M3Home extends Activity {
         startNowPlaying();
         main.removeCallbacks(mediaTick);
         main.post(mediaTick);
+        // A Nuvio installed or removed meanwhile: the titles on screen would open the wrong one.
+        io.execute(() -> {
+            String nuvio = String.valueOf(M3Data.nuvio(this));
+            main.post(() -> {
+                boolean changed = nuvioSeen != null && !nuvio.equals(nuvioSeen);
+                nuvioSeen = nuvio;
+                if (changed && inFront) selectTab(tab, true);
+            });
+        });
         if (appsDirty || System.currentTimeMillis() - lastBuild > REBUILD_MS) { appsDirty = false; selectTab(tab, true); }
         else refreshContinueWatching();
         // Coming back with the tabs focused: make sure no row is left part-scrolled over the hero.

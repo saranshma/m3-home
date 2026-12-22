@@ -11,7 +11,7 @@ A Material 3 Expressive home screen for Android TV and Google TV. It is a fork o
 
 ## What it does
 
-- **Continue watching** from [Nuvio](https://nuvio.tv) fills the top of the screen, with each title's own artwork
+- **Continue watching** from [Nuvio](https://nuvio.tv) (the Google Play version, the GitHub version or a fork) fills the top of the screen, with each title's own artwork
   and logo. Left and Right change the title, OK resumes it, and holding OK opens more choices.
 - **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on, including the
   rows you added yourself.

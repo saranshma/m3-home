@@ -353,11 +353,26 @@ public class M3Settings extends Activity {
         row(R.drawable.m3_ic_search, "Xperience", M3Data.hasXperience(this) ? "Connected" : "Not connected",
                 "Your Xperience add-on picks the For you rows, the Movies and Shows tabs, and powers search.",
                 () -> { mainFocus = focusedIndex(); showXperience(); }, null);
-        boolean nuvio = M3Data.launchIntent(this, M3Data.NUVIO) != null;
-        row(R.drawable.m3_ic_movie, "Nuvio", nuvio ? "Installed" : "Not installed",
-                "Continue watching, title pages and playback come from Nuvio." + (nuvio ? " OK opens it." : ""),
+        String nuvio = M3Data.nuvio(this);
+        List<android.content.ComponentName> nuvios = M3Data.nuvios(this);
+        if (nuvios.size() > 1) {
+            String[] names = new String[nuvios.size()];
+            int at = 0;
+            for (int i = 0; i < names.length; i++) {
+                names[i] = M3Data.nuvioName(this, nuvios.get(i).getPackageName());
+                if (nuvios.get(i).getPackageName().equals(nuvio)) at = i;
+            }
+            choice(R.drawable.m3_ic_movie, "Nuvio to use", "This TV has more than one Nuvio. Continue watching, title "
+                    + "pages and playback come from the one you pick.", names, at,
+                    i -> M3Data.setNuvio(this, nuvios.get(i).getPackageName()));
+        }
+        row(R.drawable.m3_ic_movie, nuvios.size() > 1 ? "Open Nuvio" : "Nuvio", nuvios.size() > 1 ? null
+                        : nuvio != null ? "Installed" : "Not installed",
+                "Continue watching, title pages and playback come from Nuvio. The Google Play version, the GitHub "
+                        + "version and forks all work." + (nuvio != null ? " OK opens it." : ""),
                 () -> {
-                    Intent i = M3Data.launchIntent(this, M3Data.NUVIO);
+                    String p = M3Data.nuvio(this);
+                    Intent i = p == null ? null : M3Data.launchIntent(this, p);
                     if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 }, null);
 

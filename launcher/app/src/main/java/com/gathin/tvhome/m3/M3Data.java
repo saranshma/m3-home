@@ -46,7 +46,15 @@ public final class M3Data {
     private M3Data() {}
 
     static final String TAG = "M3Home";
-    public static final String NUVIO = "com.nuvio.app";
+    /** Nuvio's own two builds: Google Play's and GitHub's. Forks may have any name: see nuvios(). */
+    static final String NUVIO_PLAY = "com.nuvio.app", NUVIO_GITHUB = "com.nuvio.tv";
+    /** The screen that takes a title to open. Builds and forks keep its class name when they change their package. */
+    private static final String NUVIO_MAIN = "com.nuvio.tv.MainActivity";
+    static final String KEY_NUVIO = "nuvio_pkg";
+    /** The Nuvio in use, for the titles' intents. Kept by nuvio(). */
+    private static volatile List<ComponentName> nuviosKnown;
+    private static volatile long nuviosAt;
+    private static volatile ComponentName nuvioMain = new ComponentName(NUVIO_PLAY, NUVIO_MAIN);
     public static final String YOUTUBE = "com.google.android.youtube.tv";
     public static final String TIVIMATE = "ar.tvplayer.tv";
     public static final String SPARKLE = "se.hedekonsult.sparkle";
@@ -56,7 +64,7 @@ public final class M3Data {
     private static final long TTL = 60 * 60 * 1000L;
 
     /** Your sources first in the apps row, then the rest alphabetically. */
-    private static final List<String> APP_ORDER = Arrays.asList(NUVIO, TIVIMATE, YOUTUBE, "com.netflix.ninja",
+    private static final List<String> APP_ORDER = Arrays.asList(TIVIMATE, YOUTUBE, "com.netflix.ninja",
             "com.amazon.amazonvideo.livingroom", "in.startv.hotstar", "com.spotify.tv.android", "com.android.vending");
 
     /** Genre tiles: key in the Xperience catalog ids, label, and the expressive shape (lobes, depth). */
@@ -121,6 +129,7 @@ public final class M3Data {
     public static List<Item> xperience(Context c, String type, String catalog) {
         String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
         List<Item> out = new ArrayList<>();
+        nuvio(c);                                     // titles open in the Nuvio that is here now
         if (demo(c)) return parse(sample(c, type, catalog), type, catalog, true);
         if (manifest == null) return out;
         File dir = new File(c.getCacheDir(), "xp");
@@ -146,6 +155,7 @@ public final class M3Data {
     public static List<Item> search(Context c, String type, String query) {
         List<Item> out = new ArrayList<>();
         if (query == null || query.trim().length() < 2) return out;
+        nuvio(c);
         String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
         if (demo(c)) {                                  // sample mode: filter the sample catalogs by name
             String q = query.trim().toLowerCase(Locale.ROOT);
@@ -363,10 +373,68 @@ public final class M3Data {
         return v.isEmpty() || "null".equals(v) ? null : v;
     }
 
+    /**
+     * Every Nuvio on this TV: the Play and GitHub builds first, then others by package name. An app counts when it
+     * opens nuvio:// links or has Nuvio's main screen, whatever its package, so forks and debug builds do too.
+     */
+    static List<ComponentName> nuvios(Context c) {
+        PackageManager pm = c.getPackageManager();
+        java.util.Map<String, ComponentName> found = new java.util.HashMap<>();
+        Intent link = new Intent(Intent.ACTION_VIEW, Uri.parse("nuvio://open")).addCategory(Intent.CATEGORY_BROWSABLE);
+        for (ResolveInfo ri : pm.queryIntentActivities(link, 0))
+            if (ri.activityInfo.exported) found.putIfAbsent(ri.activityInfo.packageName,
+                    new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name));
+        Set<String> apps = new HashSet<>(found.keySet());
+        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER})
+            for (ResolveInfo ri : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(category), 0))
+                apps.add(ri.activityInfo.packageName);
+        for (String p : apps) {
+            ComponentName cn = new ComponentName(p, NUVIO_MAIN);
+            try {
+                if (pm.getActivityInfo(cn, 0).exported) found.put(p, cn);
+            } catch (PackageManager.NameNotFoundException notNuvio) { /* or a fork with its own class: the link's */ }
+        }
+        List<ComponentName> out = new ArrayList<>();
+        for (String p : nuvioOrder(found.keySet()))
+            if (!p.equals(c.getPackageName()) && launchIntent(c, p) != null) out.add(found.get(p));
+        nuviosAt = android.os.SystemClock.elapsedRealtime();
+        nuviosKnown = out;
+        return out;
+    }
+
+    static List<String> nuvioOrder(java.util.Collection<String> pkgs) {
+        List<String> l = new ArrayList<>(pkgs);
+        l.sort(java.util.Comparator.comparingInt((String p) -> NUVIO_PLAY.equals(p) ? 0 : NUVIO_GITHUB.equals(p) ? 1 : 2)
+                .thenComparing(p -> p));
+        return l;
+    }
+
+    /** The package of the Nuvio in use: the one chosen, else the first there is. Null when none is installed. */
+    static String nuvio(Context c) {
+        List<ComponentName> all = nuviosKnown;        // a tab asks once per row: look again after a few seconds only
+        if (all == null || android.os.SystemClock.elapsedRealtime() - nuviosAt > 5000) all = nuvios(c);
+        if (all.isEmpty()) return null;
+        String chosen = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_NUVIO, null);
+        ComponentName use = all.get(0);
+        for (ComponentName cn : all) if (cn.getPackageName().equals(chosen)) use = cn;
+        nuvioMain = use;
+        return use.getPackageName();
+    }
+
+    static void setNuvio(Context c, String pkg) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_NUVIO, pkg).apply();
+        bumpSettings(c);
+    }
+
+    /** "Nuvio (GitHub)": the builds share one name on the TV, so this says which it is. */
+    static String nuvioName(Context c, String pkg) {
+        return appLabel(c, pkg) + " (" + (NUVIO_PLAY.equals(pkg) ? "Google Play" : NUVIO_GITHUB.equals(pkg) ? "GitHub" : pkg) + ")";
+    }
+
     /** Opens the title's page in Nuvio, even when Nuvio is already running (clear-task makes it a fresh launch). */
     static Intent nuvioDetail(String id, String type, String name, String poster, String backdrop) {
         Intent i = new Intent(Intent.ACTION_MAIN)
-                .setComponent(new ComponentName(NUVIO, "com.nuvio.tv.MainActivity"))
+                .setComponent(nuvioMain)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra("contentId", id)
                 .putExtra("contentType", type);
@@ -430,13 +498,15 @@ public final class M3Data {
 
     public static List<Item> nuvioContinue(Context c) {
         if (demo(c)) return sampleContinue(c);
+        String nuvio = nuvio(c);
+        if (nuvio == null) return new ArrayList<>();
         String[] proj = {"package_name", "title", "episode_title", "season_display_number", "episode_display_number",
                 "poster_art_uri", "intent_uri", "last_engagement_time_utc_millis", "last_playback_position_millis",
                 "duration_millis"};
         List<Object[]> rows = new ArrayList<>();
         try (Cursor cur = c.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, proj, null, null, null)) {
             while (cur != null && cur.moveToNext()) {
-                if (!NUVIO.equals(cur.getString(0))) continue;
+                if (!nuvio.equals(cur.getString(0))) continue;
                 rows.add(new Object[]{cur.getString(1), cur.getString(2), cur.getString(3), cur.getString(4),
                         cur.getString(5), cur.getString(6), cur.getLong(7), cur.getLong(8), cur.getLong(9)});
             }
@@ -451,7 +521,7 @@ public final class M3Data {
             long pos = (Long) r[7], dur = (Long) r[8];
             if (title == null || !seen.add(title)) continue;
             if (dur > 0 && pos > dur * 0.97) continue;                  // finished
-            Intent i = safeIntent((String) r[5], NUVIO);
+            Intent i = safeIntent((String) r[5], nuvio);
             if (i == null) continue;
             Item it = new Item();
             it.title = title;
@@ -606,8 +676,9 @@ public final class M3Data {
             out.add(it);
         }
         List<String> mine = appOrder(c);              // the order you set with Move, then the default
+        String nuvio = nuvio(c);
         out.sort((x, y) -> {
-            int a = rank(mine, x.subtitle), b = rank(mine, y.subtitle);
+            int a = rank(mine, nuvio, x.subtitle), b = rank(mine, nuvio, y.subtitle);
             return a != b ? Integer.compare(a, b) : x.title.compareToIgnoreCase(y.title);
         });
         return out;
@@ -623,8 +694,9 @@ public final class M3Data {
             l.add(new String[]{ri.activityInfo.packageName, String.valueOf(ri.loadLabel(pm))});
         }
         List<String> mine = appOrder(c);
+        String nuvio = nuvio(c);
         l.sort((x, y) -> {
-            int a = rank(mine, x[0]), b = rank(mine, y[0]);
+            int a = rank(mine, nuvio, x[0]), b = rank(mine, nuvio, y[0]);
             return a != b ? Integer.compare(a, b) : x[1].compareToIgnoreCase(y[1]);
         });
         List<String> out = new ArrayList<>();
@@ -632,9 +704,10 @@ public final class M3Data {
         return out;
     }
 
-    private static int rank(List<String> mine, String pkg) {
+    private static int rank(List<String> mine, String nuvio, String pkg) {
         int m = mine.indexOf(pkg);
         if (m >= 0) return m;
+        if (pkg.equals(nuvio)) return 999;
         int d = APP_ORDER.indexOf(pkg);
         return d >= 0 ? 1000 + d : 2000;
     }

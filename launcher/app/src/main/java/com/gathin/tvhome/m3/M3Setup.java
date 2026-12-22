@@ -242,17 +242,41 @@ public class M3Setup extends Activity {
     }
 
     private void nuvio() {
-        boolean has = M3Data.launchIntent(this, M3Data.NUVIO) != null;
-        if (has) {
+        List<ComponentName> all = M3Data.nuvios(this);
+        if (all.size() > 1) {
+            page(stepChip(1), "Which Nuvio?", "This TV has more than one. Continue watching, title pages and playback "
+                    + "come from the one you pick.", R.drawable.m3_ic_movie);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setClipChildren(false);
+            ScrollView sv = new ScrollView(this);
+            sv.setClipChildren(false);
+            sv.setVerticalScrollBarEnabled(false);
+            list.setPadding(u(10), u(4), u(10), u(4));
+            sv.addView(list);
+            content.addView(sv, new LinearLayout.LayoutParams(-1, u(Math.min(200, 34 * all.size() + 8))));
+            List<Runnable> paints = new ArrayList<>();
+            View use = null;
+            for (ComponentName cn : all) {
+                String p = cn.getPackageName();
+                View r = checkRow(list, p, M3Data.nuvioName(this, p), () -> p.equals(M3Data.nuvio(this)), () -> {
+                    M3Data.setNuvio(this, p);
+                    for (Runnable paint : paints) paint.run();
+                }, paints);
+                if (p.equals(M3Data.nuvio(this))) use = r;
+            }
+            pill("Next", R.drawable.m3_ic_next, () -> show(LIVE));
+            if (use != null) use.requestFocus();
+        } else if (all.size() == 1) {
             page(stepChip(1), "Nuvio is ready", "Continue watching, title pages and playback open in Nuvio. "
                     + "Nothing to do here.", R.drawable.m3_ic_movie);
             pill("Next", R.drawable.m3_ic_next, () -> show(LIVE)).requestFocus();
         } else {
             page(stepChip(1), "Get Nuvio first", "Continue watching, title pages and playback open in Nuvio, which "
-                    + "isn't on this TV yet. Install it from Nuvio's website (with Downloader, or from your phone), "
+                    + "isn't on this TV yet. Install the Google Play version, the one from Nuvio's GitHub, or a fork, "
                     + "then check again. Without it, the top of Home shows suggestions only.", R.drawable.m3_ic_movie);
             pill("Check again", R.drawable.m3_ic_search, () -> {
-                if (M3Data.launchIntent(this, M3Data.NUVIO) != null) show(NUVIO);
+                if (!M3Data.nuvios(this).isEmpty()) show(NUVIO);
                 else status("Still not installed.", true);
             }).requestFocus();
             pill("Continue without", 0, () -> show(LIVE));
@@ -318,6 +342,14 @@ public class M3Setup extends Activity {
     }
 
     private View checkRow(LinearLayout list, String pkg) {
+        return checkRow(list, pkg, label(pkg), () -> liveChosen.contains(pkg), () -> {
+            if (!liveChosen.remove(pkg)) liveChosen.add(pkg);
+        }, new ArrayList<>());
+    }
+
+    /** An app with a tick. Its repainting goes into paints, for lists where picking one changes another. */
+    private View checkRow(LinearLayout list, String pkg, String label, java.util.function.BooleanSupplier isOn,
+            Runnable pick, List<Runnable> paints) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(u(12), 0, u(14), 0);
@@ -326,14 +358,14 @@ public class M3Setup extends Activity {
         try { ic.setImageDrawable(getPackageManager().getApplicationIcon(pkg)); } catch (PackageManager.NameNotFoundException ignored) { }
         row.addView(ic, new LinearLayout.LayoutParams(u(18), u(18)));
         TextView name = text(12, M3Style.flex(680, 100), M3Style.onSurface);
-        name.setText(label(pkg));
+        name.setText(label);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
         np.leftMargin = u(10);
         row.addView(name, np);
         TextView mark = text(12, M3Style.flex(800, 100), M3Style.onSurface);
         row.addView(mark);
         Runnable paint = () -> {
-            boolean f = row.isFocused(), on = liveChosen.contains(pkg);
+            boolean f = row.isFocused(), on = isOn.getAsBoolean();
             row.setBackground(f ? M3Style.round(M3Style.primary, 99) : on ? M3Style.round(M3Style.secondaryContainer, 99) : null);
             int fg = f ? M3Style.onPrimary : on ? M3Style.onSecondaryContainer : M3Style.onSurface;
             name.setTextColor(fg);
@@ -342,9 +374,10 @@ public class M3Setup extends Activity {
         };
         row.setOnFocusChangeListener((v, has) -> { paint.run(); M3Style.springScale(v, has ? 1.03f : 1f); });
         row.setOnClickListener(v -> {
-            if (!liveChosen.remove(pkg)) liveChosen.add(pkg);
+            pick.run();
             paint.run();
         });
+        paints.add(paint);
         paint.run();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(32));
         lp.topMargin = u(2);
@@ -618,7 +651,7 @@ public class M3Setup extends Activity {
 
     private void done() {
         StringBuilder s = new StringBuilder();
-        s.append(M3Data.launchIntent(this, M3Data.NUVIO) != null ? "Nuvio: ready.\n" : "Nuvio: not installed.\n");
+        s.append(M3Data.nuvio(this) != null ? "Nuvio: ready.\n" : "Nuvio: not installed.\n");
         int live = M3Data.liveApps(this).size();
         s.append("Live TV: ").append(live == 0 ? "no apps" : live == 1 ? "1 app" : live + " apps").append(".\n");
         s.append(M3Data.hasXperience(this) ? "Xperience: connected.\n" : "Xperience: not connected.\n");
