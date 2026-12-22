@@ -1,7 +1,11 @@
 # M3 Home setup guide
 
-For the ready-made APK from [Releases](https://github.com/saranshma/m3-home/releases/latest). To have an AI
-assistant do the work over ADB, use [the prompt](PROMPT.md) instead.
+This guide is for installing the ready-made APK from
+[Releases](https://github.com/saranshma/m3-home/releases/latest) yourself.
+
+**Using Claude Code or another AI assistant?** Do steps 1 and 2 here, then follow
+[With an AI assistant](../../.github/README.md#with-an-ai-assistant) in the README. It has a short text to paste, and
+the assistant does the rest with you.
 
 - [1. Get your apps ready](#1-get-your-apps-ready)
 - [2. Get your Xperience link](#2-get-your-xperience-link)

@@ -38,7 +38,13 @@ isn't part of M3 Home.
 
 ## Install it
 
-You need Android 8 or newer. Samsung, LG, Roku and Fire TV aren't supported.
+You need Android 8 or newer. Samsung, LG, Roku and Fire TV aren't supported. There are two ways:
+
+- [On the TV](#on-the-tv), with the remote. No computer needed.
+- [With an AI assistant](#with-an-ai-assistant), such as Claude Code, on a computer. It does the technical steps, and can
+  also switch off apps you don't use.
+
+### On the TV
 
 1. On the TV, download the APK from the [latest release](https://github.com/saranshma/m3-home/releases/latest),
    for example with the Downloader app, and install it.
@@ -55,6 +61,31 @@ For the Home button you choose one of two ways:
 
 The [setup guide](../docs/m3-home/SETUP.md) covers each step, connecting Xperience, fixing problems and
 **how to remove M3 Home safely**. If you turned off the TV's own launcher, turn it back on before you uninstall.
+
+### With an AI assistant
+
+Any coding assistant that can run commands on your computer will do, such as Claude Code, Codex or Gemini CLI.
+
+1. **On the TV,** open Settings > System > About and press OK on "Android TV OS build" seven times. On some TVs it is
+   under Device Preferences > About > Build. Then open Developer options and turn on USB debugging, and Network or ADB
+   debugging if you see it.
+2. **On the TV,** install Nuvio and your Live TV app and sign in. Have your
+   [Xperience link](../docs/m3-home/SETUP.md#2-get-your-xperience-link) ready, but don't paste it into the chat.
+3. **On the computer,** open [Claude Code](https://claude.com/claude-code) or a similar assistant in an empty folder.
+   The computer must be on the same network as the TV.
+4. Paste this, with your TV's model filled in:
+
+   ```text
+   Install M3 Home on my Android TV. My TV is: <MODEL NAME HERE>.
+   Clone https://github.com/saranshma/m3-home, read docs/m3-home/PROMPT.md and follow the prompt in it,
+   one step at a time on the real TV. Ask me before you change the Home screen or switch off any app.
+   Never ask me for my Xperience link: I'll enter it on the TV myself.
+   ```
+
+5. Press **Allow** when the TV asks about debugging, and answer the assistant's questions. It installs the app, waits
+   while you go through the setup wizard on the TV, makes M3 Home the Home screen, and turns debugging off at the end.
+
+If your assistant can't clone the repo, open [the full prompt](../docs/m3-home/PROMPT.md) and paste that instead.
 
 ## Privacy
 
