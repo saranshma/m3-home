@@ -13,7 +13,8 @@ A Material 3 Expressive home screen for Android TV and Google TV. It is a fork o
 
 - **Continue watching** from [Nuvio](https://nuvio.tv) fills the top of the screen, with each title's own artwork
   and logo. Left and Right change the title, OK resumes it, and holding OK opens more choices.
-- **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on.
+- **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on, including the
+  rows you added yourself.
 - **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV also gives a Recent channels row.
 - **YouTube subscriptions** appear as a row of videos.
 - **Now Playing** shows what Spotify and other apps are playing, with play, pause and next.

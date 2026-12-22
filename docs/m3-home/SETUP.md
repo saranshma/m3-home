@@ -42,24 +42,26 @@ Add the same link to Nuvio if you want the same rows there.
 
 > **Keep this link private.** It is personal to you, and anyone who has it can use your add-on.
 
-### The rows M3 Home looks for
+### Which rows you get
 
-M3 Home asks your add-on for these lists by their id. A row that returns nothing is hidden. If one you want is
-missing, add the matching row to your Xperience profile.
+There is no required setup: any working Xperience link will do. The Movies and Shows tabs show:
 
-| In M3 Home | List id |
-|---|---|
-| For you · Movies / Shows | `recs_movies_for_you`, `recs_series_for_you` |
-| More like what you watched | `recs_recent_1_movies`, `recs_recent_1_series` |
-| Top 10 and Top 100 today | `snoak_top100_movies`, `snoak_top100_series` |
-| Trending | `trending_movies`, `trending_series` |
-| In theaters / Airing today | `now_playing_movies`, `airing_today_series` |
-| Netflix, Prime Video, JioHotstar | `streaming_netflix_…`, `streaming_prime_…`, `streaming_jiohotstar_…`, each ending in `movies` or `series` |
-| Popular | `tmdb_popular_movies`, `tmdb_popular_series` |
-| Genres | `genre_<name>_movies` and `genre_<name>_series`, plus their `_toprated_` and `_latest_` versions |
+1. **M3 Home's picks:** Top 100, Trending, In theaters or Airing today, Netflix, Prime Video, JioHotstar, Popular and
+   the genre tiles. Xperience provided these in our test even when they weren't in the profile.
+2. **Your add-on's other rows,** up to 15 on each tab, with your names and in your order.
 
-Search uses the first list in your add-on that supports searching. Another Stremio add-on can be connected too, but
-it fills only the rows whose ids match.
+To see only your add-on's rows, in its order, choose Launcher settings > Movies and Shows > Rows > **Add-on's order**.
+That shows up to 25 on each tab.
+
+- **For you** has Xperience's personal picks, the genre tiles and the Top 10 rows. Lists that mix movies and shows, or
+  that use a type of their own, appear below them.
+- A row that has nothing in it is hidden. Lists that need a search or a genre first, and lists of live channels,
+  aren't shown.
+- After you change your rows in Xperience, allow up to an hour, or paste the link again under Launcher settings >
+  Xperience.
+
+**Other Stremio add-ons** can be connected instead of Xperience, one at a time. M3 Home shows the rows they offer.
+Search uses the first list that supports searching.
 
 ## 3. Install M3 Home
 
@@ -153,7 +155,7 @@ that.
 | No Continue watching | Play something in Nuvio for a few minutes, then go back to Home. Check that M3 Home may read TV listings: Settings > Apps > M3 Home > Permissions. |
 | "XPERIENCE NOT CONNECTED" | Gear > Launcher settings > Xperience, and paste the link again. |
 | "That link didn't answer as an add-on" | Open the link in a browser. It should show text that mentions `catalogs`. Copy it again from Xperience's last step. |
-| Some rows are missing | Your add-on returns nothing for them. See [the list above](#the-rows-m3-home-looks-for). |
+| Some rows are missing | They are empty, or the add-on changed less than an hour ago. See [which rows you get](#which-rows-you-get). |
 | No YouTube row | Open YouTube once, signed in to an account with subscriptions. |
 | Home opens the old screen | With A, turn the helper on again. With B, run the Home button step again. |
 | Turning pages feels slow | Launcher settings > Backdrop quality > Balanced. |

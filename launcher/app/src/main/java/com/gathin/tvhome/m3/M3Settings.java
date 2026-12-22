@@ -334,6 +334,12 @@ public class M3Settings extends Activity {
             toggle(0, r[1], r[0].equals("row_youtube") ? "Videos from your YouTube subscriptions."
                     : "Movies and shows from your Xperience add-on.", r[0], true);
 
+        section("Movies and Shows");
+        choice(R.drawable.m3_ic_movie, "Rows", "M3 Home's picks first: Trending, Top 100, streaming services and "
+                        + "genres, then the other rows in your add-on. Add-on's order: only your add-on's rows, as you "
+                        + "arranged them there.", new String[]{"M3 Home's picks first", "Add-on's order"},
+                M3Data.opt(this, "addon_order", false) ? 1 : 0, i -> M3Data.setOpt(this, "addon_order", i == 1));
+
         section("Live TV");
         List<String> live = M3Data.liveApps(this);
         row(R.drawable.m3_ic_live, "Live TV apps", live.isEmpty() ? "None" : live.size() == 1

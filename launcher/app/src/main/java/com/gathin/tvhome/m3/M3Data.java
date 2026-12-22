@@ -107,9 +107,9 @@ public final class M3Data {
     /** Saves the add-on's manifest link on this TV only. Accepts https links ending in /manifest.json. */
     public static boolean setXperience(Context c, String url) {
         if (url == null || !url.startsWith("https://") || !url.endsWith("/manifest.json")) return false;
-        String old = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_XP, url).apply();
-        if (!url.equals(old)) { clearXpCache(c); bumpSettings(c); }
+        clearXpCache(c);                              // the same link again fetches changed rows at once
+        bumpSettings(c);
         return true;
     }
 
@@ -126,12 +126,12 @@ public final class M3Data {
         File dir = new File(c.getCacheDir(), "xp");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
-        File f = new File(dir, type + "_" + catalog.replaceAll("[^a-z0-9_]", "") + ".json");
+        File f = new File(dir, cacheName(type, catalog));
         String json = null;
         if (f.exists() && System.currentTimeMillis() - f.lastModified() < TTL) json = read(f);
         if (json == null) {
             String base = manifest.substring(0, manifest.length() - "manifest.json".length());
-            json = fetch(base + "catalog/" + type + "/" + catalog + ".json");
+            json = fetch(base + "catalog/" + segment(type) + "/" + segment(catalog) + ".json");
             if (json != null) write(f, json);
             else if (f.exists()) json = read(f);
         }
@@ -154,24 +154,111 @@ public final class M3Data {
             return out;
         }
         if (manifest == null) return out;
+        String catalog = searchCatalog(manifestJson(c, manifest), type);
+        if (catalog == null) return out;
+        try {
+            String base = manifest.substring(0, manifest.length() - "manifest.json".length());
+            String q = java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20");
+            return parse(fetch(base + "catalog/" + type + "/" + segment(catalog) + "/search=" + q + ".json"), type, catalog, false);
+        } catch (Exception e) {
+            Log.w(TAG, "search: " + e.getClass().getSimpleName());
+            return out;
+        }
+    }
+
+    /** The add-on's manifest, cached on disk for an hour; a stale copy when the network fails, null without one. */
+    private static String manifestJson(Context c, String manifest) {
         File f = new File(new File(c.getCacheDir(), "xp"), "manifest.json");
-        String m = f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * TTL ? read(f) : null;
+        String m = f.exists() && System.currentTimeMillis() - f.lastModified() < TTL ? read(f) : null;
         if (m == null) {
             m = fetch(manifest);
             if (m != null) { //noinspection ResultOfMethodCallIgnored
                 f.getParentFile().mkdirs(); write(f, m); }
             else if (f.exists()) m = read(f);
         }
-        String catalog = searchCatalog(m, type);
-        if (catalog == null) return out;
+        return m;
+    }
+
+    /** One list the add-on offers for a home screen. */
+    static final class Catalog {
+        final String type, id, name;
+        Catalog(String type, String id, String name) { this.type = type; this.id = id; this.name = name; }
+    }
+
+    /** The add-on's own home rows, in its order. Null when the manifest can't be read (or in sample mode). */
+    static List<Catalog> catalogs(Context c) {
+        String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
+        return manifest == null || demo(c) ? null : homeCatalogs(manifestJson(c, manifest));
+    }
+
+    /**
+     * The manifest's catalogs meant for a home screen. By Stremio's standard one with a required extra (a search
+     * term, a genre) isn't: it answers only when asked for that. Null when this isn't a manifest with catalogs.
+     */
+    static List<Catalog> homeCatalogs(String manifestJson) {
+        if (manifestJson == null) return null;
         try {
-            String base = manifest.substring(0, manifest.length() - "manifest.json".length());
-            String q = java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20");
-            return parse(fetch(base + "catalog/" + type + "/" + catalog + "/search=" + q + ".json"), type, catalog, false);
-        } catch (Exception e) {
-            Log.w(TAG, "search: " + e.getClass().getSimpleName());
+            JSONArray cats = new JSONObject(manifestJson).optJSONArray("catalogs");
+            if (cats == null) return null;
+            List<Catalog> out = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int i = 0; i < cats.length(); i++) {
+                JSONObject cat = cats.optJSONObject(i);
+                if (cat == null) continue;
+                String type = cat.optString("type"), id = cat.optString("id"), name = cat.optString("name").trim();
+                if (type.isEmpty() || id.isEmpty()) continue;
+                JSONArray required = cat.optJSONArray("extraRequired");   // the older form
+                boolean asks = required != null && required.length() > 0;
+                JSONArray extra = cat.optJSONArray("extra");
+                if (extra != null) for (int j = 0; j < extra.length(); j++) {
+                    JSONObject e = extra.optJSONObject(j);
+                    if (e != null && e.optBoolean("isRequired")) asks = true;
+                }
+                if (asks || !seen.add(type + "/" + id)) continue;
+                out.add(new Catalog(type, id, name.isEmpty() ? id : name));
+            }
             return out;
+        } catch (org.json.JSONException e) {
+            return null;                              // a web page, an error message: not a manifest
         }
+    }
+
+    /**
+     * Which tab a catalog's type belongs on: 1 Movies, 2 Shows, 0 For you (mixed lists and add-ons' own types),
+     * -1 none (live channels and events, which Nuvio's title pages can't open).
+     */
+    static int tabFor(String type) {
+        switch (type.toLowerCase(Locale.ROOT)) {
+            case "movie": return 1;
+            case "series": case "anime": return 2;
+            case "tv": case "channel": case "events": return -1;
+            default: return 0;
+        }
+    }
+
+    /** The catalogs for one tab, without the ids in skip, at most max of them. */
+    static List<Catalog> forTab(List<Catalog> all, int tab, java.util.Set<String> skip, int max) {
+        List<Catalog> out = new ArrayList<>();
+        for (Catalog cat : all) {
+            if (out.size() >= max) break;
+            if (tabFor(cat.type) == tab && !skip.contains(cat.id)) out.add(cat);
+        }
+        return out;
+    }
+
+    /** One URL path segment. Add-ons' ids may hold slashes, spaces or anything else. */
+    static String segment(String s) {
+        try {
+            return java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return s;
+        }
+    }
+
+    /** A catalog's file in the cache. Ids that a plain name can't hold get a hash, so no two share a file. */
+    static String cacheName(String type, String catalog) {
+        String key = type + "_" + catalog, plain = key.replaceAll("[^a-z0-9_]", "");
+        return (plain.equals(key) ? key : plain + "-" + Integer.toHexString(key.hashCode())) + ".json";
     }
 
     /** The id of the manifest's first catalog of this type that can search, or null. */
@@ -321,6 +408,9 @@ public final class M3Data {
     /** The genre tiles, each with the backdrop of its top title as artwork. */
     public static List<Item> genres(Context c) {
         List<Item> out = new ArrayList<>();
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        List<Catalog> own = catalogs(c);
+        if (own != null) for (Catalog cat : own) ids.add(cat.id);
         for (String[] g : GENRES) {
             Item it = new Item();
             it.title = g[1];
@@ -330,6 +420,7 @@ public final class M3Data {
             it.description = "Browse " + g[1].toLowerCase(Locale.ROOT) + " movies and shows.";
             List<Item> top = xperience(c, "movie", "genre_" + g[0] + "_movies");
             if (!top.isEmpty()) { it.backdrop = top.get(0).backdrop; it.wide = top.get(0).wide; }
+            else if (!ids.contains("genre_" + g[0] + "_series")) continue;   // nothing behind this tile
             out.add(it);
         }
         return out;

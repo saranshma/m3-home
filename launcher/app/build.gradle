@@ -13,8 +13,8 @@ android {
         applicationId providers.gradleProperty('launcherApplicationId').getOrElse('com.gathin.tvhome')
         minSdk 26
         targetSdk 34
-        versionCode 16
-        versionName '3.7'
+        versionCode 17
+        versionName '1.1.0'   // M3 Home's own; built on cleanyourtv's launcher 3.7
         // BOOT_LISTING=1 (build-and-install): builds BootListing enabled, for Hisense's Launch Management (#3304).
         manifestPlaceholders = [
             bootListing: providers.gradleProperty('bootListing').getOrElse('false'),
@@ -43,7 +43,6 @@ android {
         general {
             initWith release
             matchingFallbacks = ['release']
-            versionNameSuffix '-general'
             manifestPlaceholders = [launcherLabel: providers.gradleProperty('launcherLabel').getOrElse('M3 Home')]
         }
     }
@@ -67,4 +66,6 @@ dependencies {
     implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0'
     // Test only (never in the APK): plain JVM tests for the module card validators, src/test.
     testImplementation 'junit:junit:4.13.2'
+    // Test only too: Android's own org.json is a stub in JVM tests (M3CatalogsTest).
+    testImplementation 'org.json:json:20240303'
 }

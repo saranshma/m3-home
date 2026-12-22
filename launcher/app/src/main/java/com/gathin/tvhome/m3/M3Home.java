@@ -985,22 +985,15 @@ public class M3Home extends Activity {
                     if (row("row_more_movies")) add(gen, "More like what you watched", M3Data.TITLE, () -> M3Data.xperience(this, "movie", "recs_recent_1_movies")).note = "From your history";
                     if (row("row_top_shows")) add(gen, "Top 10 shows today", M3Data.TITLE, () -> top(M3Data.xperience(this, "series", "snoak_top100_series"), 10));
                     if (row("row_more_shows")) add(gen, "More shows like what you watched", M3Data.TITLE, () -> M3Data.xperience(this, "series", "recs_recent_1_series"));
+                    addOwnForYou(gen);
                 }
                 if (row("row_youtube")) add(gen, "YouTube · Subscriptions", M3Data.TITLE, () -> M3Data.youtubeSubscriptions(this));
                 break;
             case 1:
             case 2: {
                 if (!xp) break;
-                String type = t == 1 ? "movie" : "series", s = t == 1 ? "_movies" : "_series";
-                String[][] cats = {{"Top 100 today", "snoak_top100"}, {"Trending", "trending"},
-                        {t == 1 ? "In theaters" : "Airing today", t == 1 ? "now_playing" : "airing_today"},
-                        {"Netflix", "streaming_netflix"}, {"Prime Video", "streaming_prime"},
-                        {"JioHotstar", "streaming_jiohotstar"}, {"Popular", "tmdb_popular"}};
-                for (int i = 0; i < cats.length; i++) {
-                    String[] c = cats[i];
-                    add(gen, c[0], M3Data.TITLE, () -> M3Data.xperience(this, type, c[1] + s));
-                    if (i == 1) add(gen, "Genres", M3Data.GENRE, () -> M3Data.genres(this));
-                }
+                if (M3Data.opt(this, "addon_order", false)) addOwnOrder(gen, t);
+                else addPicks(gen, t);
                 break;
             }
             case 3: {
@@ -1059,6 +1052,85 @@ public class M3Home extends Activity {
             setHeroText(TABS[t], t == 3 ? "LIVE TV" : t == APPS_TAB ? "ALL APPS" : "LOADING",
                     t == APPS_TAB ? "Everything installed on this TV, your sources first." : null, null);
         }
+    }
+
+    /** Rows of the person's own add-on shown after M3 Home's picks, and in the add-on's own order without them. */
+    private static final int OWN_ROWS = 15, OWN_ROWS_ALONE = 25;
+    /** What For you asks for by id: not repeated further down. */
+    private static final List<String> FOR_YOU_IDS = java.util.Arrays.asList("recs_movies_for_you", "recs_series_for_you",
+            "recs_recent_1_movies", "recs_recent_1_series", "snoak_top100_movies", "snoak_top100_series");
+
+    /** M3 Home's rows for Movies (1) or Shows (2): title and catalog id. */
+    private static String[][] picks(int t) {
+        String s = t == 1 ? "_movies" : "_series";
+        return new String[][]{{"Top 100 today", "snoak_top100" + s}, {"Trending", "trending" + s},
+                {t == 1 ? "In theaters" : "Airing today", t == 1 ? "now_playing_movies" : "airing_today_series"},
+                {"Netflix", "streaming_netflix" + s}, {"Prime Video", "streaming_prime" + s},
+                {"JioHotstar", "streaming_jiohotstar" + s}, {"Popular", "tmdb_popular" + s}};
+    }
+
+    /** M3 Home's own rows first, those the add-on has; then the rest of the add-on's rows, in its order. */
+    private void addPicks(int gen, int t) {
+        java.util.Set<String> skip = new java.util.HashSet<>(FOR_YOU_IDS);
+        String type = t == 1 ? "movie" : "series";
+        String[][] picks = picks(t);
+        for (int i = 0; i < picks.length; i++) {
+            String[] c = picks[i];
+            skip.add(c[1]);
+            add(gen, c[0], M3Data.TITLE, () -> M3Data.xperience(this, type, c[1]));
+            if (i == 1) add(gen, "Genres", M3Data.GENRE, () -> M3Data.genres(this));
+        }
+        for (String[] g : M3Data.GENRES)              // these are behind the Genres tiles
+            for (String k : new String[]{"", "_toprated", "_latest"})
+                skip.add("genre_" + g[0] + k + (t == 1 ? "_movies" : "_series"));
+        addOwn(gen, all -> all == null ? null : M3Data.forTab(all, t, skip, OWN_ROWS), null);
+    }
+
+    /** Only the add-on's rows, in its order. M3 Home's rows when the add-on can't be read. */
+    private void addOwnOrder(int gen, int t) {
+        addOwn(gen, all -> all == null ? null : M3Data.forTab(all, t, java.util.Collections.emptySet(), OWN_ROWS_ALONE),
+                () -> { addPicks(gen, t); rowsAdapter.notifyDataSetChanged(); });
+    }
+
+    /**
+     * For you: the add-on's mixed lists (neither only movies nor only shows). An add-on with none of the lists For
+     * you asks for by id gives its first few rows here too, so the page isn't left with apps alone.
+     */
+    private void addOwnForYou(int gen) {
+        addOwn(gen, all -> {
+            if (all == null) return null;
+            java.util.Set<String> skip = new java.util.HashSet<>(FOR_YOU_IDS);
+            List<M3Data.Catalog> l = M3Data.forTab(all, 0, skip, OWN_ROWS);
+            for (M3Data.Catalog c : all) if (skip.contains(c.id)) return l;
+            l.addAll(0, M3Data.forTab(all, 2, skip, 3));
+            l.addAll(0, M3Data.forTab(all, 1, skip, 3));
+            return l;
+        }, null);
+    }
+
+    /** Adds the rows pick chooses from the add-on's catalogs, where they stand now, once its manifest is read. */
+    private void addOwn(int gen, java.util.function.Function<List<M3Data.Catalog>, List<M3Data.Catalog>> pick, Runnable unread) {
+        Row placeholder = new Row("From your add-on", M3Data.TITLE);
+        rows.add(placeholder);
+        io.execute(() -> {
+            List<M3Data.Catalog> got = pick.apply(M3Data.catalogs(this));
+            main.post(() -> {
+                if (gen != generation) return;
+                int at = rows.indexOf(placeholder);
+                if (at < 0) return;
+                rows.remove(at);
+                rowsAdapter.notifyItemRemoved(at);
+                if (got == null) { if (unread != null) unread.run(); return; }
+                List<Row> added = new ArrayList<>();
+                for (M3Data.Catalog c : got) added.add(new Row(c.name, M3Data.TITLE));
+                rows.addAll(at, added);
+                rowsAdapter.notifyItemRangeInserted(at, added.size());
+                for (int i = 0; i < got.size(); i++) {
+                    M3Data.Catalog c = got.get(i);
+                    load(gen, added.get(i), () -> M3Data.xperience(this, c.type, c.id));
+                }
+            });
+        });
     }
 
     /** A genre's movie and show rows, opened from its tile. Back returns to the tab. */
@@ -1202,6 +1274,12 @@ public class M3Home extends Activity {
     private Row add(int gen, String title, int kind, Supplier<List<Item>> load) {
         Row r = new Row(title, kind);
         rows.add(r);
+        load(gen, r, load);
+        return r;
+    }
+
+    /** Fills a row that is already in the list; takes it out when it has nothing. */
+    private void load(int gen, Row r, Supplier<List<Item>> load) {
         io.execute(() -> {
             List<Item> items = load.get();
             main.post(() -> {
@@ -1218,7 +1296,6 @@ public class M3Home extends Activity {
                 }
             });
         });
-        return r;
     }
 
     private void addMany(int gen, String title, int kind, Supplier<List<Row>> load) {
