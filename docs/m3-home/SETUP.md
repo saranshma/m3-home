@@ -79,6 +79,8 @@ Continue watching, YouTube and Recent channels come from there.
 
 ## 4. Go through the wizard
 
+![The setup wizard's welcome page, with Start and Skip setup](screenshots/setup-welcome.jpg)
+
 1. **Nuvio.** The wizard checks that it is installed.
 2. **Live TV apps.** Tick the ones you use.
 3. **Connect Xperience.** Paste your link. It is far too long to type with a remote: open the Google TV app on
@@ -88,6 +90,8 @@ Continue watching, YouTube and Recent channels come from there.
 To run it again, hold OK on the gear at the top right of Home, or open the gear > Launcher settings > Run setup again.
 
 ## 5. Choose how the Home button works
+
+![The Home button step, with option A, the helper, and option B, the real Home](screenshots/setup-home-button.jpg)
 
 ### A. Home button helper
 
@@ -136,6 +140,8 @@ doesn't read your notifications.
 | Hold OK on an app | Move, Uninstall, Force stop, App info |
 | OK on the gear | TV settings or Launcher settings |
 | Hold OK on the gear | Run setup again |
+
+![The menu that opens when you hold OK at the top, with Details and Trailer](screenshots/hold-ok-menu.jpg)
 
 Force stop ends an app's background processes. Android doesn't let a launcher do a full force stop; use App info for
 that.

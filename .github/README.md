@@ -7,6 +7,8 @@ A Material 3 Expressive home screen for Android TV and Google TV. It is a fork o
 [Setup guide](../docs/m3-home/SETUP.md) · [Set it up with an AI assistant](../docs/m3-home/PROMPT.md) ·
 [The original cleanyourtv README](../README.md)
 
+![The Shows tab, with a show's artwork filling the top of the screen and rows of shows below](../docs/m3-home/screenshots/shows.jpg)
+
 ## What it does
 
 - **Continue watching** from [Nuvio](https://nuvio.tv) fills the top of the screen, with each title's own artwork
@@ -21,6 +23,17 @@ A Material 3 Expressive home screen for Android TV and Google TV. It is a fork o
 
 M3 Home has no movies, shows or channels of its own, and it doesn't play video. It shows what your apps and add-on
 provide and opens them.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![The Movies tab, in colours taken from the artwork](../docs/m3-home/screenshots/movies.jpg)<br>Movies, in colours taken from the artwork | ![The menu that opens when you hold OK, with Details and Trailer](../docs/m3-home/screenshots/hold-ok-menu.jpg)<br>Hold OK for Details and Trailer |
+| ![The Genres row above rows of movies](../docs/m3-home/screenshots/genres.jpg)<br>Browse by genre | ![The Sci-Fi page, with its own rows](../docs/m3-home/screenshots/genre-page.jpg)<br>A genre's own page |
+| ![Launcher settings, with switches for the look of Home](../docs/m3-home/screenshots/launcher-settings.jpg)<br>Launcher settings | ![The setup wizard's Home button step, with options A and B](../docs/m3-home/screenshots/setup-home-button.jpg)<br>Choosing how the Home button works |
+
+Movie and show artwork belongs to its owners. It comes from the add-on connected when the screenshots were taken, and
+isn't part of M3 Home.
 
 ## Install it
 
