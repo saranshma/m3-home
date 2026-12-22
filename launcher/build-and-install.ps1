@@ -14,6 +14,7 @@
 #                             Omitted, app\build.gradle's default is used and nothing changes.
 #        [-BootListing]       builds the do-nothing BootListing receiver enabled, so Hisense's Launch Management
 #                             lists the launcher and it can be switched on there (songshan, Android 11; #3304)
+#        [-ApkFile <path>]    installs a downloaded m3-home.apk instead of building one
 param(
     [string]$TvHost = $env:TV_HOST,
     [string]$StockLauncher = '',
@@ -21,13 +22,19 @@ param(
     [switch]$HomeKeyService,
     [switch]$RestoreKeyServices,
     [string]$LauncherApplicationId = $env:LAUNCHER_APPLICATION_ID,
-    [switch]$BootListing = ($env:BOOT_LISTING -eq '1')
+    [switch]$BootListing = ($env:BOOT_LISTING -eq '1'),
+    [string]$ApkFile = $env:APK_FILE
 )
 $ErrorActionPreference = 'Stop'
 # Pipe plain UTF-8 to native commands; the default here prepends a BOM that corrupts the first command.
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 if (-not $TvHost) { throw 'pass -TvHost <tv ip> or set $env:TV_HOST' }
 $env:TV_HOST = $TvHost
+# Resolved before Set-Location, so a relative path means what it did where the command was typed.
+if ($ApkFile) {
+    if (-not (Test-Path $ApkFile)) { throw "-ApkFile $ApkFile does not exist. Nothing was sent to the TV." }
+    $ApkFile = (Resolve-Path $ApkFile).ProviderPath
+}
 Set-Location $PSScriptRoot
 
 $py = '..\tools\venv\Scripts\python.exe'
@@ -62,7 +69,7 @@ $appClassPrefix = if ($appId -eq $gradleNamespace) { '.' } else { "$gradleNamesp
 if ($LauncherApplicationId) { Write-Host "Building under applicationId $appId (-LauncherApplicationId; classes stay in $gradleNamespace)" }
 
 # SKIP_BUILD=1 installs the APK already built (tools\docker-build.ps1 builds it in Docker, with no JDK here).
-if ($env:SKIP_BUILD -ne '1') {
+if (-not $ApkFile -and $env:SKIP_BUILD -ne '1') {
     if (-not $env:JAVA_HOME -or -not (Test-Path "$env:JAVA_HOME\bin\java.exe")) {
         $jbr = Get-ChildItem 'C:\Program Files\Android' -Directory -ErrorAction SilentlyContinue |
             ForEach-Object { Join-Path $_.FullName 'jbr' } | Where-Object { Test-Path "$_\bin\java.exe" } | Select-Object -First 1
@@ -82,7 +89,7 @@ if ($env:SKIP_BUILD -ne '1') {
         .\gradlew.bat assembleRelease -q --console=plain
     }
     if ($LASTEXITCODE -ne 0) { throw 'Gradle build failed' }
-} elseif (-not (Test-Path 'app\build\outputs\apk\release\app-release.apk')) {
+} elseif (-not $ApkFile -and -not (Test-Path 'app\build\outputs\apk\release\app-release.apk')) {
     throw 'SKIP_BUILD=1 but there is no app\build\outputs\apk\release\app-release.apk; build it first (tools\docker-build.ps1)'
 }
 
@@ -146,6 +153,7 @@ if ($StockLauncher -eq 'com.google.android.apps.tv.launcherx') {
 $disableStock = if ($StockLauncher -eq 'none') { 'echo stock launcher left alone' } else { "pm disable-user --user 0 $StockLauncher" }
 
 $apk = 'app\build\outputs\apk\release\app-release.apk'
+if ($ApkFile) { $apk = $ApkFile }
 & $py -I ..\tools\b64push.py $apk /data/local/tmp/tvhome.apk
 if ($LASTEXITCODE -ne 0) { throw 'APK upload failed' }
 $out = & $py -I ..\tools\tv.py 'pm install -r /data/local/tmp/tvhome.apk; rm -f /data/local/tmp/tvhome.apk'
@@ -153,6 +161,10 @@ Write-Host $out
 if ("$out" -match 'INSTALL_FAILED_OLDER_SDK') {
     # The preflight above missed it (getprop did not answer, or an APK built elsewhere): name the real cause.
     throw "pm install refused the APK as too new for this set (INSTALL_FAILED_OLDER_SDK): the TV runs an older SDK than the launcher's minSdk $(if ($minSdk) { $minSdk } else { 'in app\build.gradle' }). The stock launcher was left untouched; see docs/TROUBLESHOOTING.md."
+}
+if ("$out" -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
+    # An older launcher under this name, built on another computer and so signed with another key.
+    throw "$appId is already on this TV, signed with another key (an older cleanyourtv or M3 Home build), so Android won't update it. Nothing was changed. Give the TV its own launcher back first (pm enable --user 0 <its package>, then check that Home opens it), uninstall $appId, and run this again."
 }
 if ($LASTEXITCODE -ne 0 -or "$out" -notmatch 'Success') { throw 'pm install failed; the stock launcher was left untouched' }
 # Stop the instance Android restarted mid-update, which can come up non-occluding (see build-and-install.sh,
@@ -166,13 +178,15 @@ if ($LASTEXITCODE -ne 0 -or "$out" -notmatch 'Success') { throw 'pm install fail
 # in the batch a failed start only prints an Error line and the stock launcher would be disabled anyway.
 # With -StockLauncher none the stock launcher stays Home (stock_home_redirect): a MAIN+HOME start would make this
 # launcher the home process until a restart, and Android then blocks the stock launcher's button launches (#1274).
-$startCmd = if ($StockLauncher -eq 'none') { "am start -W -n $appId/${appClassPrefix}MainActivity" }
-            else { "am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n $appId/${appClassPrefix}MainActivity" }
+$startCmd = if ($StockLauncher -eq 'none') { "am start -W -n $appId/${appClassPrefix}m3.M3Home" }
+            else { "am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n $appId/${appClassPrefix}m3.M3Home" }
 $start = (& $py -I ..\tools\tv.py $startCmd) -join "`n"
 Write-Host $start
 if ($LASTEXITCODE -ne 0 -or $start -notmatch 'Status: ok' -or $start -match '(?m)^Error') { throw "the new launcher did not start (see above); $StockLauncher was left enabled" }
 @(
     "pm grant $appId android.permission.ACCESS_FINE_LOCATION 2>/dev/null; echo location-granted",
+    "pm grant $appId android.permission.READ_TV_LISTINGS 2>/dev/null; echo tv-listings-granted",
+    "cmd notification allow_listener $appId/$gradleNamespace.m3.MediaListener 2>/dev/null; echo now-playing-allowed",
     "cmd package compile -m speed -f $appId",
     $disableStock
 ) | & $py -I ..\tools\tv.py --batch
@@ -184,7 +198,7 @@ if ($LASTEXITCODE -ne 0) { Write-Warning "tv.py --batch failed (exit code $LASTE
 # launcher is a HOME candidate whenever it is installed, so the chooser check below cannot tell a
 # switch that took from one that did not on its own (#4068). It prints "Success" when the preference
 # took; anything else means it did not.
-$setHomeOut = (& $py -I ..\tools\tv.py "cmd package set-home-activity --user 0 $appId/${appClassPrefix}MainActivity" 2>$null) -join "`n"
+$setHomeOut = (& $py -I ..\tools\tv.py "cmd package set-home-activity --user 0 $appId/${appClassPrefix}m3.M3Home" 2>$null) -join "`n"
 $setHomeOk = ($LASTEXITCODE -eq 0 -and $setHomeOut -match 'Success')
 
 $homeQuery = 'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'

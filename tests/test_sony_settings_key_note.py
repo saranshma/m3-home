@@ -151,11 +151,12 @@ class SonySettingsKeyNoteTest(unittest.TestCase):
         on_key = self.home_keys.index("protected boolean onKeyEvent(KeyEvent event)")
         self.assertLess(is_settings, self.home_keys.index("if (settingsKey) {", on_key))
 
-    def test_the_settings_branch_opens_the_settings_action_or_the_panel(self):
-        # What the press can become: Settings.ACTION_SETTINGS through SystemSettings, or the launcher's
-        # own panel. An arbitrary vendor activity is not one of the choices here.
-        self.assertIn("settingsPanel ? new Intent(this, QuickSettingsActivity.class)", self.home_keys)
-        self.assertIn("SystemSettings.intent(this, Settings.ACTION_SETTINGS)", self.home_keys)
+    def test_the_settings_branch_opens_the_m3_home_menu(self):
+        # M3 fork: the press opens the gear's drop-down, whose System settings row is Settings.ACTION_SETTINGS
+        # through SystemSettings. An arbitrary vendor activity is still not one of the choices.
+        self.assertIn("new Intent(this, com.gathin.tvhome.m3.M3SettingsMenu.class)", self.home_keys)
+        bridge = (HOME_KEYS.parent / "InputNamesBridge.java").read_text(encoding="utf-8")
+        self.assertIn("SystemSettings.intent(context, android.provider.Settings.ACTION_SETTINGS)", bridge)
 
     def test_the_vendor_list_is_only_read_when_the_action_resolves_to_nothing(self):
         # The note's second claim: putting com.sony.dtv.smartui in settings_fallback_components would

@@ -184,6 +184,7 @@
          the framework reports, so a number that takes nothing is no proof the press never arrived. Leave empty
          to omit. -->
     <integer-array name="settings_key_scancodes">
+        <item>141</item>  <!-- M3 Home: KEY_SETUP, the gear on Philips and other Google TV remotes -->
     </integer-array>
     <!-- The same by Android keycode, for buttons whose scancode is shared. TCL Google TV remotes send their
          Settings button as keycode 83 (KEYCODE_NOTIFICATION, which the stock Google TV home turned into its quick
@@ -193,6 +194,7 @@
          a temporary `Log.d` in the helper's `onKeyEvent`: `getKeyCode()`, `getScanCode()`, `getDeviceId()`, read
          after a HOME_KEY_SERVICE=1 rebuild. Leave empty to omit. -->
     <integer-array name="settings_key_keycodes">
+        <item>83</item>   <!-- M3 Home: many Google TV remotes; Android TV has no other use for it -->
     </integer-array>
     <!-- What those Settings buttons open: false, the TV's Settings; true, a small glass panel at the top right
          with TV settings, Display, Network, Apps (re-enable an app) and Launcher settings, over whatever is on screen.

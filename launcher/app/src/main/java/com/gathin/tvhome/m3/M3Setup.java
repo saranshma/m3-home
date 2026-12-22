@@ -217,7 +217,16 @@ public class M3Setup extends Activity {
         column.animate().alpha(1f).translationX(0).setDuration(260).start();
     }
 
+    /** The Home button step is for an install from the APK alone: when M3 Home already is Home (an assistant or the
+     *  install script did it), there is nothing to choose. Launcher settings can still open the step directly. */
+    private boolean homeDone;
+
     private void show(int s) {
+        homeDone = getIntent().getIntExtra(EXTRA_STEP, WELCOME) != HOME && getPackageName().equals(homePackage());
+        if (s == HOME && homeDone) {
+            homeResult = "M3 Home is the TV's Home.";
+            s = step == DONE ? XPERIENCE : DONE;
+        }
         step = s;
         switch (s) {
             case WELCOME: welcome(); break;
@@ -229,13 +238,15 @@ public class M3Setup extends Activity {
         }
     }
 
-    private String stepChip(int s) { return "STEP " + s + " OF 4"; }
+    private String stepChip(int s) { return "STEP " + s + (homeDone ? " OF 3" : " OF 4"); }
 
     // ------------------------------------------------------------------ steps
 
     private void welcome() {
-        page(null, "Welcome to\nM3 Home", "A few questions and your TV is ready: where your shows come from, "
-                + "which apps have Live TV, and how the remote's Home button finds this screen. About two minutes.",
+        page(null, "Welcome to\nM3 Home", homeDone
+                ? "Three questions and your TV is ready: Nuvio, your Live TV apps and your Xperience link."
+                : "A few questions and your TV is ready: where your shows come from, which apps have Live TV, and how "
+                + "the remote's Home button finds this screen. About two minutes.",
                 R.drawable.m3_ic_play);
         pill("Start", R.drawable.m3_ic_play, () -> show(NUVIO)).requestFocus();
         pill("Skip setup", 0, this::finishSetup);

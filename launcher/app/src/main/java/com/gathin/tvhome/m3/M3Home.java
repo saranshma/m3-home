@@ -109,6 +109,9 @@ public class M3Home extends Activity {
     private M3Style.PolarShape inputsShape;
     private ImageView inputsBtn;
     private android.widget.PopupWindow inputsMenu, appMenu;
+    /** Open Home with its Inputs menu showing (RemoteKeys' "inputs", InputsRequestActivity). */
+    public static final String ACTION_INPUTS = "com.gathin.tvhome.m3.INPUTS";
+    private boolean inputsAsked;
     /** Move mode from the app menu: Left/Right carry this card along its row, OK or Back puts it down. */
     private Card moving;
     private List<String> moveOrder;
@@ -221,6 +224,7 @@ public class M3Home extends Activity {
         M3Images.init(this);
         buildUi();
         takeExtras(getIntent());
+        inputsAsked = savedInstanceState == null && ACTION_INPUTS.equals(getIntent().getAction());
         if (checkSelfPermission(PERM) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{PERM}, 1);
         selectTab(0, true);
     }
@@ -243,6 +247,7 @@ public class M3Home extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (ACTION_INPUTS.equals(intent.getAction())) { inputsAsked = true; return; }   // onResume opens the menu
         if (takeExtras(intent)) { selectTab(tab, true); return; }
         // Home pressed while on Home: back to the top of For you.
         if (tab != 0 || genre != null) selectTab(0, true); else scrollTop();
@@ -262,6 +267,7 @@ public class M3Home extends Activity {
         if (getResources().getBoolean(R.bool.m3_setup_wizard) && !M3Data.setupDone(this)) {
             startActivity(new Intent(this, M3Setup.class));
         }
+        if (inputsAsked) { inputsAsked = false; main.postDelayed(() -> { if (inFront) showInputs(); }, 200); }
         // Put the remote's button helper back if a force stop took it off (restore_key_services).
         io.execute(() -> com.gathin.tvhome.InputNamesBridge.restoreKeyServices(this));
         main.post(tick);
@@ -320,6 +326,11 @@ public class M3Home extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
         if (e.getAction() == KeyEvent.ACTION_UP && k == swallowUp) { swallowUp = -1; return true; }
+        // The remote's Settings button, when the button helper (HomeKeyService) isn't on to take it first.
+        if (moving == null && com.gathin.tvhome.InputNamesBridge.isSettingsKey(this, k)) {
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) showSettingsMenu();
+            return true;
+        }
         if (moving == null) return super.dispatchKeyEvent(e);
         if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE)
             return super.dispatchKeyEvent(e);
@@ -424,7 +435,7 @@ public class M3Home extends Activity {
         if (full) bg.setVisibility(View.GONE);
         dots = new Dots(this);
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(u(90), u(7), Gravity.END | Gravity.BOTTOM);
-        dlp.setMargins(0, 0, u(26), u(20));
+        dlp.setMargins(0, 0, u(26), u(full ? 20 : 32));   // level with the button
         heroCard.addView(dots, dlp);
 
         // Top bar: Inputs, tabs in a pill, search, then the clock, mic and settings.
@@ -503,7 +514,8 @@ public class M3Home extends Activity {
         hero.setClipChildren(false);
         hero.setClipToPadding(false);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(u(430), -1);
-        hp.setMargins(full ? 0 : u(34), u(22), 0, 0);   // full bleed: text lines up with the rows
+        // Full bleed: text lines up with the rows. The card: even space above the chip and below the button.
+        if (full) hp.setMargins(0, u(22), 0, 0); else hp.setMargins(u(34), u(20), 0, u(20));
         heroCard.addView(hero, hp);
         heroChip = text(9, M3Style.flex(650, 100));
         heroChip.setPadding(u(9), u(4), u(9), u(4));
@@ -517,7 +529,10 @@ public class M3Home extends Activity {
         heroTitle.setLetterSpacing(-.025f);
         heroTitle.setLineSpacing(0, .9f);
         heroTitle.setAutoSizeTextTypeUniformWithConfiguration(u(26), u(46), 1, TypedValue.COMPLEX_UNIT_PX);
-        LinearLayout.LayoutParams htp = new LinearLayout.LayoutParams(-1, u(88));
+        // In the card the title takes the room the lines below it leave, and sits at its bottom: the button stays put at
+        // the card's lower edge and the title, its details and the button always read as one block.
+        LinearLayout.LayoutParams htp = full ? new LinearLayout.LayoutParams(-1, u(88))
+                : new LinearLayout.LayoutParams(-1, 0, 1);
         htp.topMargin = u(2);
         FrameLayout titleBox = new FrameLayout(this);
         titleBox.setClipChildren(false);
@@ -546,7 +561,7 @@ public class M3Home extends Activity {
         heroDesc.setMaxLines(2);
         heroDesc.setEllipsize(TextUtils.TruncateAt.END);
         heroDesc.setLineSpacing(0, 1.2f);
-        LinearLayout.LayoutParams hdp = new LinearLayout.LayoutParams(u(360), u(32));
+        LinearLayout.LayoutParams hdp = new LinearLayout.LayoutParams(u(360), full ? u(32) : -2);
         hdp.topMargin = u(6);
         hero.addView(heroDesc, hdp);
         buildSearchField(hero);
@@ -556,7 +571,7 @@ public class M3Home extends Activity {
         heroButtons.setGravity(Gravity.CENTER_VERTICAL);
         heroButtons.setClipChildren(false);
         LinearLayout.LayoutParams hbp = new LinearLayout.LayoutParams(-2, u(36));
-        hbp.topMargin = u(14);
+        hbp.topMargin = u(full ? 14 : 12);
         hero.addView(heroButtons, hbp);
         playBtn = new PillButton(this, R.drawable.m3_ic_play, true);
         heroButtons.addView(playBtn, new LinearLayout.LayoutParams(-2, -1));
@@ -692,19 +707,8 @@ public class M3Home extends Activity {
     /** The gear: a drop-down like Inputs, with the TV's settings and this launcher's. */
     private void showSettingsMenu() {
         View gear = iconButtons.get(iconButtons.size() - 1);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(u(8), u(10), u(8), u(8));
-        list.setClipToPadding(false);
-        list.setBackground(M3Style.round(M3Style.surfaceHigh, 22));
-        TextView head = text(10, M3Style.flex(650, 100));
-        head.setText("Settings");
-        head.setTextColor(M3Style.onSurfaceVar);
-        head.setPadding(u(12), 0, 0, u(8));
-        list.addView(head);
-        addMenuRow(list, R.drawable.m3_ic_settings, "System settings", null, () -> launch(new Intent(Settings.ACTION_SETTINGS)));
-        addMenuRow(list, R.drawable.m3_ic_tune, "Launcher settings", null, () -> launch(new Intent(this, M3Settings.class)));
-        int w = u(220);
+        LinearLayout list = M3SettingsMenu.list(this, i -> { if (appMenu != null) appMenu.dismiss(); launch(i); });
+        int w = u(M3SettingsMenu.WIDTH);
         appMenu = new android.widget.PopupWindow(list, w, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         appMenu.setElevation(u(12));
         appMenu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -713,38 +717,10 @@ public class M3Home extends Activity {
     }
 
     private void addMenuRow(LinearLayout list, int icon, String label, String note, Runnable action) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(u(12), 0, u(14), 0);
-        row.setFocusable(true);
-        ImageView ic = new ImageView(this);
-        ic.setImageResource(icon);
-        row.addView(ic, new LinearLayout.LayoutParams(u(14), u(14)));
-        TextView name = text(12, M3Style.flex(680, 100));
-        name.setText(label);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
-        np.leftMargin = u(10);
-        row.addView(name, np);
-        TextView st = text(9, M3Style.flex(520, 100));
-        if (note != null) st.setText(note);
-        row.addView(st);
-        Runnable paint = () -> {
-            boolean f = row.isFocused();
-            row.setBackground(f ? M3Style.round(M3Style.primary, 99) : null);
-            int fg = f ? M3Style.onPrimary : M3Style.onSurface;
-            name.setTextColor(fg);
-            ic.setImageTintList(ColorStateList.valueOf(fg));
-            st.setTextColor(f ? M3Style.onPrimary : M3Style.onSurfaceVar);
-        };
-        row.setOnFocusChangeListener((v, has) -> { paint.run(); M3Style.springScale(v, has ? 1.04f : 1f); });
-        row.setOnClickListener(v -> {
+        M3SettingsMenu.addRow(this, list, icon, label, note, () -> {
             if (appMenu != null) appMenu.dismiss();
             action.run();
         });
-        paint.run();
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(34));
-        lp.topMargin = u(2);
-        list.addView(row, lp);
     }
 
     /**
@@ -1222,13 +1198,16 @@ public class M3Home extends Activity {
         main.post(() -> { searchField.requestFocus(); showKeyboard(); });
     }
 
+    /** A title without a description: its space is kept in the full-bleed layout, closed up in the card. */
+    private int noDesc() { return full ? View.INVISIBLE : View.GONE; }
+
     /** The hero card's text column becomes the search field, or goes back to title, meta and buttons. */
     private void showSearchUi(boolean on) {
         if (searchField == null) return;
         if (!on && searchField.getVisibility() != View.VISIBLE) return;
         searchField.setVisibility(on ? View.VISIBLE : View.GONE);
         heroMetaRow.setVisibility(on ? View.GONE : View.VISIBLE);
-        heroDesc.setVisibility(on ? View.GONE : View.INVISIBLE);
+        heroDesc.setVisibility(on ? View.GONE : noDesc());
         heroButtons.setVisibility(on ? View.GONE : View.INVISIBLE);
         if (!on) { main.removeCallbacks(searchRun); hideKeyboard(); }
     }
@@ -1810,7 +1789,7 @@ public class M3Home extends Activity {
         heroMeta.setText(meta);
         heroMeta.setVisibility(meta == null ? View.INVISIBLE : View.VISIBLE);
         heroDesc.setText(desc);
-        heroDesc.setVisibility(desc == null ? View.INVISIBLE : View.VISIBLE);
+        heroDesc.setVisibility(desc == null || desc.isEmpty() ? noDesc() : View.VISIBLE);
         dots.set(0, 0);                               // setHero() puts them back for a title in a row
         heroRow = null;
         heroWave.setVisibility(View.GONE);

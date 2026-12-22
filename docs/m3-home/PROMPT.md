@@ -1,8 +1,9 @@
 # The M3 Home prompt
 
 Paste the text under the line into Claude Code, or another coding assistant that can run commands, on a computer on
-the same network as the TV. If the assistant opened this file itself, the text under the line is what to follow. It installs M3 Home, sets it as Home and, only if you want, switches off apps you don't
-use. If you just want the launcher, the [setup guide](SETUP.md) needs no computer.
+the same network as the TV. If the assistant opened this file itself, the text under the line is what to follow. It
+installs M3 Home and makes it the Home screen for you, and, only if you want, switches off apps you don't use.
+If you just want the launcher, the [setup guide](SETUP.md) needs no computer.
 
 Before you start:
 
@@ -21,12 +22,16 @@ my preferences.
 Read first
 - Clone the repo and read `docs/m3-home/SETUP.md`, the safety rules in `AGENTS.md` under "Cleaning a TV", and the
   Connect, Back up and Restore parts of `PROMPT.md`. Follow those rules, with the differences below.
-- Don't run `launcher/build-and-install.sh`. It sets up the original cleanyourtv launcher, not M3 Home.
+- `launcher/build-and-install.sh` (`.ps1` on Windows) is the original project's install script, set up here for
+  M3 Home. It takes over the Home button by itself, so never send me to the "Home button" step of the setup guide:
+  that is for people who install the APK without a computer.
 
 Rules
 - Never ask me for my Xperience link, and never print, log or save it. It is private. I enter it on the TV.
 - Disable packages, never uninstall them. No root, and nothing flashed.
-- Don't switch off the TV's own launcher until M3 Home is confirmed as Home.
+- Installing includes making M3 Home the Home screen and switching off the TV's own launcher. That is what I'm asking
+  for, so don't ask again. Let the script do it: it checks that M3 Home starts first, and puts the TV's launcher back
+  if Home doesn't move.
 - Don't press keys or open apps while someone is watching. Check `dumpsys media_session` and the focused app first.
 - Screenshots can show names and what I watch. Keep them on this computer and delete them at the end.
 
@@ -38,23 +43,19 @@ Connect and back up
 Install
 - Download the APK from the repo's latest release and compare its SHA-256 with the one in the release notes. If I
   prefer to build it, run `./gradlew assembleGeneral` in `launcher/` with JDK 17.
-- Install it with `adb install -r`, then:
-  `adb shell pm grant com.gathin.tvhome android.permission.READ_TV_LISTINGS`
-  `adb shell pm grant com.gathin.tvhome android.permission.WRITE_SECURE_SETTINGS`
-  `adb shell cmd notification allow_listener com.gathin.tvhome/com.gathin.tvhome.m3.MediaListener`
-- Open it with `adb shell am start -n com.gathin.tvhome/.m3.M3Home`. I'll go through the first three pages of the
-  wizard on the TV: Nuvio, Live TV apps and Xperience. On the Home button page I'll choose "Skip for now".
-  Wait until I say I'm done.
-
-Make it Home
-- Ask me first. Then run
-  `adb shell cmd package set-home-activity --user 0 com.gathin.tvhome/.m3.M3Home`, press Home, and check that
-  `dumpsys activity activities | grep mFocusedApp` shows `com.gathin.tvhome`.
-- If the TV's own launcher still wins, tell me its package name and how to turn it back on, and ask before you
-  disable it. Put it in a list file and use `tools/disable.sh`, which refuses if no other Home is ready.
-- On a TV with any `com.cvte.*` package, leave its launcher on and follow the CVTE rule in `AGENTS.md`.
-- If the TV refuses to change Home, stop and offer the Home button helper: I turn on "M3 Home button" in the
-  Accessibility settings, as option A in the setup guide.
+- Set up the tools: `python3 -m venv tools/venv && tools/venv/bin/pip install -r tools/requirements.txt`.
+- Run this from the repo folder. It installs M3 Home, makes it Home, and turns on its helpers for the remote's Home,
+  Settings and Input buttons:
+  `TV_HOST=<tv ip> APK_FILE=<path to m3-home.apk> HOME_KEY_SERVICE=1 INPUT_KEY_SERVICE=1 RESTORE_KEY_SERVICES=1 launcher/build-and-install.sh`
+  On Windows: `launcher\build-and-install.ps1 -TvHost <tv ip> -ApkFile <path> -HomeKeyService -InputKeyService -RestoreKeyServices`
+- On a TV with any `com.cvte.*` package, add `STOCK_LAUNCHER=none` (`-StockLauncher none`) and follow the CVTE rule in
+  `AGENTS.md`: its own launcher stays on.
+- If the script stops, read its message and tell me what it says. If it doesn't know the TV's launcher, check which
+  package it is before passing it as `STOCK_LAUNCHER`. If an older launcher signed with another key is in the way,
+  ask me before you uninstall that one.
+- Press Home (`adb shell input keyevent HOME`) and check that `dumpsys activity activities | grep mFocusedApp` shows
+  `com.gathin.tvhome`. The setup wizard opens. I'll answer its three questions on the TV: Nuvio, Live TV apps and
+  Xperience. It skips the Home button step because Home is already set. Wait until I say I'm done.
 - Reboot once, with my OK, and check that Home, the remote and the network still work.
 
 Clean up the TV, only if I say yes
@@ -65,7 +66,9 @@ Clean up the TV, only if I say yes
   `tools/restore.sh` can undo it.
 
 Finish
-- Ask me to try the real remote: Home, OK, holding OK, Back, and one Live TV channel.
+- Ask me to try the real remote: Home, OK, holding OK, Back, one Live TV channel, and the Settings button, which should
+  open a small menu at the top right with System settings and Launcher settings. If it opens something else, find the
+  code the button sends and add it as `docs/REMOTE.md` or the comments in `config.xml` describe.
 - Turn debugging off as `AGENTS.md` describes, and confirm it with `tools/adb-closed.py <tv ip>`.
 - Delete the screenshots. Tell me what changed, what you couldn't check, where the backup is, and how to undo it all.
   Include this: if the TV's own launcher was turned off, turn it back on before uninstalling M3 Home.

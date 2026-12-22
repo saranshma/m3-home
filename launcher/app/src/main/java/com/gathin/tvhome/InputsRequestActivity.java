@@ -19,8 +19,8 @@ public class InputsRequestActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        startActivity(new Intent(this, MainActivity.class)
-                .setAction(MainActivity.ACTION_VIEW_INPUTS)
+        startActivity(new Intent(this, com.gathin.tvhome.m3.M3Home.class)
+                .setAction(com.gathin.tvhome.m3.M3Home.ACTION_INPUTS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
     }

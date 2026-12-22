@@ -41,8 +41,8 @@ isn't part of M3 Home.
 You need Android 8 or newer. Samsung, LG, Roku and Fire TV aren't supported. There are two ways:
 
 - [On the TV](#on-the-tv), with the remote. No computer needed.
-- [With an AI assistant](#with-an-ai-assistant), such as Claude Code, on a computer. It does the technical steps, and can
-  also switch off apps you don't use.
+- [With an AI assistant](#with-an-ai-assistant), such as Claude Code, on a computer. It installs M3 Home, makes it the
+  Home screen by itself, and can also switch off apps you don't use.
 
 ### On the TV
 
@@ -78,12 +78,13 @@ Any coding assistant that can run commands on your computer will do, such as Cla
    ```text
    Install M3 Home on my Android TV. My TV is: <MODEL NAME HERE>.
    Clone https://github.com/saranshma/m3-home, read docs/m3-home/PROMPT.md and follow the prompt in it,
-   one step at a time on the real TV. Ask me before you change the Home screen or switch off any app.
+   one step at a time on the real TV. Make M3 Home the Home screen. Ask me before you switch off any other app.
    Never ask me for my Xperience link: I'll enter it on the TV myself.
    ```
 
-5. Press **Allow** when the TV asks about debugging, and answer the assistant's questions. It installs the app, waits
-   while you go through the setup wizard on the TV, makes M3 Home the Home screen, and turns debugging off at the end.
+5. Press **Allow** when the TV asks about debugging. The assistant installs M3 Home and makes it the Home screen, so
+   there is no Home button step to do. Answer the wizard's three questions on the TV: Nuvio, Live TV apps and
+   Xperience. The assistant turns debugging off at the end.
 
 If your assistant can't clone the repo, open [the full prompt](../docs/m3-home/PROMPT.md) and paste that instead.
 

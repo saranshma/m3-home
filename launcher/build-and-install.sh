@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 # Build the launcher APK and install it on the TV as the default home screen.
+# M3 Home: APK_FILE=<path> installs a downloaded m3-home.apk instead of building one, for example
+#   TV_HOST=192.168.1.50 APK_FILE=~/Downloads/m3-home.apk HOME_KEY_SERVICE=1 INPUT_KEY_SERVICE=1 \
+#     RESTORE_KEY_SERVICES=1 launcher/build-and-install.sh
 set -euo pipefail
+# Resolved before the cd below, so a relative path means what it did where the command was typed.
+APK_FILE="${APK_FILE:-}"
+if [ -n "$APK_FILE" ]; then
+  [ -f "$APK_FILE" ] || { echo "ERROR: APK_FILE=$APK_FILE does not exist. Nothing was sent to the TV." >&2; exit 1; }
+  APK_FILE="$(cd "$(dirname "$APK_FILE")" && (pwd -W 2>/dev/null || pwd))/$(basename "$APK_FILE")"
+  SKIP_BUILD=1
+fi
 cd "$(dirname "$0")"
 : "${TV_HOST:?set TV_HOST to the TV IP address, e.g. TV_HOST=192.168.1.50 $0}"
 TOOLS="$(cd ../tools && (pwd -W 2>/dev/null || pwd))"   # absolute (Windows form on Git Bash, for Windows Python), so the venv's Python doesn't warn about "../" in its prefix
@@ -96,7 +106,7 @@ if [ -n "$LAUNCHER_APPLICATION_ID" ]; then
 else
   ./gradlew assembleRelease -q --console=plain
 fi
-elif [ ! -f app/build/outputs/apk/release/app-release.apk ]; then
+elif [ -z "$APK_FILE" ] && [ ! -f app/build/outputs/apk/release/app-release.apk ]; then
   echo "ERROR: SKIP_BUILD=1 but there is no app/build/outputs/apk/release/app-release.apk; build it first (tools/docker-build.sh)." >&2
   exit 1
 fi
@@ -183,6 +193,7 @@ HOME_QUERY='cmd package resolve-activity --brief -a android.intent.action.MAIN -
 if [ "$STOCK_LAUNCHER" = none ]; then DISABLE_STOCK="echo stock launcher left alone"
 else DISABLE_STOCK="pm disable-user --user 0 $STOCK_LAUNCHER"; fi
 APK=app/build/outputs/apk/release/app-release.apk
+if [ -n "$APK_FILE" ]; then APK=$APK_FILE; fi
 "$PY" -I ../tools/b64push.py "$APK" /data/local/tmp/tvhome.apk
 # Install on its own: in the batch below a failed install (e.g. "not enough space" on a full /data)
 # would not stop the stock launcher from being disabled.
@@ -195,6 +206,12 @@ case "$OUT" in
     # name the real cause instead of leaving the raw Failure line to be read as an ADB problem.
     echo "ERROR: pm install refused the APK as too new for this set (INSTALL_FAILED_OLDER_SDK): the TV runs an older SDK than the launcher's minSdk ${MIN_SDK:-in app/build.gradle}." >&2
     echo "The stock launcher was left untouched. Read both numbers and see docs/TROUBLESHOOTING.md." >&2
+    exit 1 ;;
+  *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)
+    # An older launcher under this name, built on another computer and so signed with another key.
+    echo "ERROR: $APP_ID is already on this TV, signed with another key (an older cleanyourtv or M3 Home build)," >&2
+    echo "so Android won't update it. Nothing was changed. Give the TV its own launcher back first" >&2
+    echo "(pm enable --user 0 <its package>, then check that Home opens it), uninstall $APP_ID, and run this again." >&2
     exit 1 ;;
   *) echo "ERROR: pm install failed; the stock launcher was left untouched." >&2; exit 1 ;;
 esac
@@ -212,9 +229,9 @@ esac
 # make this launcher the home process until a restart, and Android then blocks the stock launcher's
 # remote-button launches (BAL_BLOCK, #1274). The component alone still proves the activity comes up.
 if [ "$STOCK_LAUNCHER" = none ]; then
-  START_CMD="am start -W -n $APP_ID/${APP_CLASS_PREFIX}MainActivity"
+  START_CMD="am start -W -n $APP_ID/${APP_CLASS_PREFIX}m3.M3Home"
 else
-  START_CMD="am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n $APP_ID/${APP_CLASS_PREFIX}MainActivity"
+  START_CMD="am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n $APP_ID/${APP_CLASS_PREFIX}m3.M3Home"
 fi
 START_OUT=$("$PY" -I ../tools/tv.py "$START_CMD")
 echo "$START_OUT"
@@ -226,6 +243,8 @@ if ! printf '%s' "$START_OUT" | grep -qF 'Status: ok' || printf '%s' "$START_OUT
 fi
 printf '%s\n' \
   "pm grant $APP_ID android.permission.ACCESS_FINE_LOCATION 2>/dev/null; echo location-granted" \
+  "pm grant $APP_ID android.permission.READ_TV_LISTINGS 2>/dev/null; echo tv-listings-granted" \
+  "cmd notification allow_listener $APP_ID/$APP_CLASS_PKG.m3.MediaListener 2>/dev/null; echo now-playing-allowed" \
   "cmd package compile -m speed -f $APP_ID" \
   "$DISABLE_STOCK" \
   | "$PY" -I ../tools/tv.py --batch
@@ -234,7 +253,7 @@ printf '%s\n' \
 # is installed, so the chooser check below cannot tell a successful switch from a failed one on its
 # own (#4068). `cmd package set-home-activity` prints "Success" when the preference took; anything
 # else (a SecurityException, "Failure", an empty answer from a dropped link) means it did not.
-SET_HOME_OUT=$("$PY" -I ../tools/tv.py "cmd package set-home-activity --user 0 $APP_ID/${APP_CLASS_PREFIX}MainActivity" 2>/dev/null || true)
+SET_HOME_OUT=$("$PY" -I ../tools/tv.py "cmd package set-home-activity --user 0 $APP_ID/${APP_CLASS_PREFIX}m3.M3Home" 2>/dev/null || true)
 case "$SET_HOME_OUT" in
   *Success*) SET_HOME_OK=yes ;;
   *) SET_HOME_OK=no ;;

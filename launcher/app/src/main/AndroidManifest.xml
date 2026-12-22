@@ -211,6 +211,16 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <!-- M3 Home's setup wizard: first run of the general edition (m3_setup_wizard), and long-press on settings. -->
+        <!-- The remote's Settings button: the gear's drop-down over any app (as QuickSettingsActivity, no
+             screenOrientation: a translucent activity may not ask for one on Android 8.0). -->
+        <activity
+            android:name=".m3.M3SettingsMenu"
+            android:exported="false"
+            android:taskAffinity=""
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
         <activity
             android:name=".m3.M3Setup"
             android:exported="false"

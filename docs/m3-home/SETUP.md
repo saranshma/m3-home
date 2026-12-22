@@ -4,8 +4,8 @@ This guide is for installing the ready-made APK from
 [Releases](https://github.com/saranshma/m3-home/releases/latest) yourself.
 
 **Using Claude Code or another AI assistant?** Do steps 1 and 2 here, then follow
-[With an AI assistant](../../.github/README.md#with-an-ai-assistant) in the README. It has a short text to paste, and
-the assistant does the rest with you.
+[With an AI assistant](../../.github/README.md#with-an-ai-assistant) in the README. It has a short text to paste. The
+assistant makes M3 Home the Home screen by itself, so skip step 5: it is only for installing the APK yourself.
 
 - [1. Get your apps ready](#1-get-your-apps-ready)
 - [2. Get your Xperience link](#2-get-your-xperience-link)
@@ -98,6 +98,8 @@ To run it again, hold OK on the gear at the top right of Home, or open the gear 
 
 ## 5. Choose how the Home button works
 
+Only for installing the APK yourself. If M3 Home already is the TV's Home, the wizard skips this step.
+
 ![The Home button step, with option A, the helper, and option B, the real Home](screenshots/setup-home-button.jpg)
 
 ### A. Home button helper
@@ -146,6 +148,7 @@ doesn't read your notifications.
 | Hold OK at the top | Details, the trailer, or controls for the music that is playing |
 | Hold OK on an app | Move, Uninstall, Force stop, App info |
 | OK on the gear | TV settings or Launcher settings |
+| The remote's Settings button | The same menu, over any app. Without the Home button helper, only on M3 Home. |
 | Hold OK on the gear | Run setup again |
 
 ![The menu that opens when you hold OK at the top, with Details and Trailer](screenshots/hold-ok-menu.jpg)

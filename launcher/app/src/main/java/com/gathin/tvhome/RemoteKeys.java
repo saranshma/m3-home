@@ -422,14 +422,14 @@ final class RemoteKeys {
                 }
                 break;
             case "settings":
-                start(ctx, SystemSettings.intent(ctx, Settings.ACTION_SETTINGS));
+                start(ctx, new Intent(ctx, com.gathin.tvhome.m3.M3SettingsMenu.class));   // M3 fork: the gear's menu
                 break;
             case "wifi":
                 start(ctx, SystemSettings.intent(ctx, Settings.ACTION_WIFI_SETTINGS));
                 break;
             case "library":
-                // Home with the App library open on top; Home does nothing when app_library is off.
-                start(ctx, new Intent(ctx, MainActivity.class).setAction(MainActivity.ACTION_APP_LIBRARY));
+                // M3 fork: Home has every app on it, so there is no separate App library.
+                start(ctx, new Intent(ctx, com.gathin.tvhome.m3.M3Home.class));
                 break;
             default:
                 break;   // "ignore", or "sleep" below Android 9: consumed, nothing to do
@@ -463,7 +463,8 @@ final class RemoteKeys {
             // This launcher's own Inputs menu, as InputsRequestActivity opens it: addressed to Home directly, so a
             // vendor input picker that also answers VIEW_INPUTS never turns it into a chooser.
             try {
-                ctx.startActivity(new Intent(ctx, MainActivity.class).setAction(MainActivity.ACTION_VIEW_INPUTS)
+                ctx.startActivity(new Intent(ctx, com.gathin.tvhome.m3.M3Home.class)
+                        .setAction(com.gathin.tvhome.m3.M3Home.ACTION_INPUTS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (ActivityNotFoundException ignored) {
             }
