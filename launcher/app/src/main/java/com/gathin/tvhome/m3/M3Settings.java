@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,7 +16,6 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -39,7 +37,9 @@ import java.util.concurrent.Executors;
  */
 public class M3Settings extends Activity {
 
-    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2;
+    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3;
+    /** Opens at the top left button's choices (holding OK on it). */
+    static final String EXTRA_TOP_LEFT = "top_left";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -50,17 +50,14 @@ public class M3Settings extends Activity {
     /** The main page's focused row, to return to from a sub-page. */
     private int mainFocus;
     private boolean busy;
-    /** Rounds each row for its place in its group, once the page is complete. */
-    private final List<Runnable> shapes = new ArrayList<>();
-    /** Corner sizes of a group of rows: its outer corners, and those between its rows. */
-    private static final int OUTER = 20, INNER = 4, ROW_H = 46;
+    private M3Rows rows;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         M3Style.init(this);
         build();
-        showMain(0);
+        if (b == null && getIntent().getBooleanExtra(EXTRA_TOP_LEFT, false)) showTopLeft(); else showMain(0);
     }
 
     @Override
@@ -136,20 +133,11 @@ public class M3Settings extends Activity {
         vp.bottomMargin = u(40);
         root.addView(version, vp);
 
-        scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setVerticalFadingEdgeEnabled(true);  // rows fade out at the edges, and focus scrolls clear of them
-        scroll.setFadingEdgeLength(u(56));
-        scroll.setClipToPadding(false);
-        scroll.setClipChildren(false);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setClipChildren(false);
-        list.setClipToPadding(false);               // a focused row grows into the padding: keep its round ends
-        list.setPadding(u(10), u(48), u(10), u(72));
-        scroll.addView(list);
-        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(u(470), -1, Gravity.END);
-        rp.rightMargin = u(56);
+        rows = new M3Rows(this);
+        scroll = rows.scroll;
+        list = rows.list;
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(u(M3Rows.WIDTH), -1, Gravity.END);
+        rp.rightMargin = u(M3Rows.MARGIN_END);
         root.addView(scroll, rp);
     }
 
@@ -159,17 +147,10 @@ public class M3Settings extends Activity {
         help.setText(h);
         help.setTag(h);
         status.setText(null);
-        list.removeAllViews();
-        shapes.clear();
-        scroll.scrollTo(0, 0);
+        rows.clear();
     }
 
-    private void section(String name) {
-        TextView h = text(10, M3Style.flex(650, 100), M3Style.primary);
-        h.setText(name);
-        h.setPadding(u(16), list.getChildCount() == 0 ? 0 : u(22), 0, u(8));
-        list.addView(h);
-    }
+    private void section(String name) { rows.section(name); }
 
     /**
      * One settings row: icon, name, the current value on the right. OK runs onOk; Left/Right run onSide (for choices).
@@ -181,77 +162,9 @@ public class M3Settings extends Activity {
     }
 
     private LinearLayout row(int icon, String name, String value, M3Switch sw, String rowHelp, Runnable onOk, java.util.function.IntConsumer onSide) {
-        LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(icon != 0 ? u(10) : u(18), 0, u(16), 0);
-        r.setFocusable(true);
-        ImageView ic = new ImageView(this);
-        if (icon != 0) ic.setImageResource(icon);
-        ic.setPadding(u(7), u(7), u(7), u(7));
-        android.graphics.drawable.GradientDrawable icBg = M3Style.round(M3Style.secondaryContainer, 99);
-        ic.setBackground(icBg);
-        r.addView(ic, new LinearLayout.LayoutParams(icon != 0 ? u(29) : 0, u(29)));
-        TextView n = text(12, M3Style.flex(680, 100), M3Style.onSurface);
-        n.setText(name);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
-        np.leftMargin = icon != 0 ? u(11) : 0;
-        r.addView(n, np);
-        TextView v = text(11, M3Style.flex(600, 100), M3Style.onSurfaceVar);
-        v.setText(value);
-        if (sw == null) r.addView(v);
-        else r.addView(sw, new LinearLayout.LayoutParams(u(M3Switch.W), u(M3Switch.H)));
-        android.graphics.drawable.GradientDrawable bg = M3Style.round(M3Style.surfaceContainer, INNER);
-        r.setBackground(bg);
-        float[] pill = {0};                           // 0: its segment's corners, 1: a pill
-        android.animation.ValueAnimator[] morph = new android.animation.ValueAnimator[1];
-        Runnable shape = () -> {
-            int i = list.indexOfChild(r);
-            boolean first = i <= 0 || !(list.getChildAt(i - 1) instanceof LinearLayout);
-            boolean last = i == list.getChildCount() - 1 || !(list.getChildAt(i + 1) instanceof LinearLayout);
-            float full = u(ROW_H) / 2f;
-            float top = u(first ? OUTER : INNER), bottom = u(last ? OUTER : INNER);
-            top += (full - top) * pill[0];
-            bottom += (full - bottom) * pill[0];
-            bg.setCornerRadii(new float[]{top, top, top, top, bottom, bottom, bottom, bottom});
-        };
-        shapes.add(shape);
-        Runnable paint = () -> {
-            boolean f = r.isFocused();
-            bg.setColor(f ? M3Style.primary : M3Style.surfaceContainer);
-            icBg.setColor(f ? M3Style.withAlpha(M3Style.onPrimary, .14f) : M3Style.secondaryContainer);
-            if (sw != null) sw.setOnAccent(f);
-            int fg = f ? M3Style.onPrimary : M3Style.onSurface;
-            n.setTextColor(fg);
-            v.setTextColor(f ? M3Style.onPrimary : M3Style.onSurfaceVar);
-            ic.setImageTintList(ColorStateList.valueOf(f ? M3Style.onPrimary : M3Style.onSecondaryContainer));
-        };
-        r.setOnFocusChangeListener((x, has) -> {
-            paint.run();
-            M3Style.springScale(x, has ? 1.02f : 1f);
-            if (morph[0] != null) morph[0].cancel();
-            morph[0] = android.animation.ValueAnimator.ofFloat(pill[0], has ? 1 : 0);
-            morph[0].setDuration(200);
-            morph[0].addUpdateListener(a -> { pill[0] = (float) a.getAnimatedValue(); shape.run(); });
-            morph[0].start();
-            if (has) help.setText(rowHelp != null ? rowHelp : (String) help.getTag());
-        });
-        r.setOnClickListener(x -> { if (!busy && onOk != null) onOk.run(); });
-        if (onSide != null) r.setOnKeyListener((x, code, e) -> {
-            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT) { onSide.accept(-1); return true; }
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { onSide.accept(1); return true; }
-            return false;
-        });
-        paint.run();
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(ROW_H));
-        View above = list.getChildAt(list.getChildCount() - 1);
-        lp.topMargin = above instanceof LinearLayout ? u(2) : above instanceof EditText ? u(12) : 0;
-        list.addView(r, lp);
-        r.setTag(v);
-        return r;
+        return rows.row(icon, null, name, value, sw, () -> help.setText(rowHelp != null ? rowHelp : (String) help.getTag()),
+                () -> { if (!busy && onOk != null) onOk.run(); }, onSide);
     }
-
-    private static void setValue(View row, String value) { ((TextView) row.getTag()).setText(value); }
 
     /** A row that cycles through choices with OK, Left and Right. */
     private void choice(int icon, String name, String rowHelp, String[] labels, int current, java.util.function.IntConsumer save) {
@@ -259,7 +172,7 @@ public class M3Settings extends Activity {
         View[] r = new View[1];
         java.util.function.IntConsumer step = d -> {
             at[0] = (at[0] + d + labels.length) % labels.length;
-            setValue(r[0], "‹  " + labels[at[0]] + "  ›");
+            M3Rows.setValue(r[0], "‹  " + labels[at[0]] + "  ›");
             save.accept(at[0]);
         };
         r[0] = row(icon, name, "‹  " + labels[at[0]] + "  ›", rowHelp, () -> step.accept(1), step);
@@ -280,14 +193,7 @@ public class M3Settings extends Activity {
         return f == null ? 0 : Math.max(0, list.indexOfChild(f));
     }
 
-    private void focusRow(int index) {
-        for (Runnable s : shapes) s.run();
-        View target = null;
-        if (index >= 0 && index < list.getChildCount() && list.getChildAt(index).isFocusable()) target = list.getChildAt(index);
-        for (int i = 0; target == null && i < list.getChildCount(); i++)
-            if (list.getChildAt(i).isFocusable()) target = list.getChildAt(i);
-        if (target != null) { View t = target; t.requestFocus(); main.post(() -> t.requestFocus()); }
-    }
+    private void focusRow(int index) { rows.done(index); }
 
     // ------------------------------------------------------------------ main page
 
@@ -320,6 +226,11 @@ public class M3Settings extends Activity {
                 + "Off, or when a title has none: its name in the launcher's font.", "hero_logos", true);
         toggle(R.drawable.m3_ic_movie, "Show artwork", "Shows you're watching appear with the show's own artwork. "
                 + "Off, or when a show has none: a picture from the episode.", "show_art", true);
+
+        String tl = M3Data.topLeft(this);
+        row(topLeftIcon(tl), "Top left button", M3Data.topLeftName(this, tl), "What the button at the top left of "
+                + "Home does: the TV's inputs, quick actions, or an app you pick. It can be hidden too. Hold OK on the "
+                + "button to get here.", () -> { mainFocus = focusedIndex(); showTopLeft(); }, null);
 
         section("Top of For you");
         int adv = M3Data.optInt(this, "hero_advance", 10);
@@ -392,6 +303,47 @@ public class M3Settings extends Activity {
         focusRow(focus);
     }
 
+    // ------------------------------------------------------------------ Top left button
+
+    private static int topLeftIcon(String what) {
+        return what.equals(M3Data.TL_INPUTS) ? R.drawable.m3_ic_input : what.equals(M3Data.TL_QUICK) ? R.drawable.m3_ic_quick
+                : what.equals(M3Data.TL_NONE) ? R.drawable.m3_ic_stop : R.drawable.m3_ic_apps;
+    }
+
+    private void showTopLeft() {
+        clear(TOP_LEFT, "Top left\nbutton", "Pick what the button at the top left of Home does. Back returns without "
+                + "changing it.");
+        boolean inputs = M3Data.hasInputs(this);
+        String pick = M3Data.topLeftPick(this);
+        section("Button");
+        topLeftRow("", R.drawable.m3_ic_tune, "Automatic", "Inputs on a TV. Quick actions on a stick or box, which has "
+                + "no inputs.", pick);
+        if (inputs) topLeftRow(M3Data.TL_INPUTS, R.drawable.m3_ic_input, "Inputs", "The TV's HDMI inputs, with the names "
+                + "of what is plugged in.", pick);
+        topLeftRow(M3Data.TL_QUICK, R.drawable.m3_ic_quick, "Quick actions", "Sleep, Screensaver, Bluetooth and Wi-Fi. "
+                + "Sleep shows when M3 Home's button helper is on in Accessibility.", pick);
+        topLeftRow(M3Data.TL_NONE, R.drawable.m3_ic_stop, "Hidden", "No button: the tabs move to the left.", pick);
+        section("Open an app");
+        Set<String> apps = new LinkedHashSet<>();
+        for (ResolveInfo ri : getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0))
+            if (!ri.activityInfo.packageName.equals(getPackageName())) apps.add(ri.activityInfo.packageName);
+        List<String> sorted = new ArrayList<>(apps);
+        sorted.sort((a, b) -> M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b)));
+        for (String p : sorted) topLeftRow(M3Data.TL_APP + p, 0, M3Data.appLabel(this, p), null, pick);
+        focusRow(0);
+    }
+
+    private void topLeftRow(String what, int icon, String name, String rowHelp, String pick) {
+        android.graphics.drawable.Drawable app = what.startsWith(M3Data.TL_APP)
+                ? M3Data.appIcon(this, what.substring(M3Data.TL_APP.length())) : null;
+        rows.row(icon, app, name, what.equals(pick) ? "✓" : null, null,
+                () -> help.setText(rowHelp != null ? rowHelp : (String) help.getTag()), () -> {
+            M3Data.setOpt(this, "top_left", what);
+            showMain(mainFocus);
+        }, null);
+    }
+
     // ------------------------------------------------------------------ Live TV apps
 
     private void showLiveApps() {
@@ -426,7 +378,7 @@ public class M3Settings extends Activity {
 
     private void appRow(String pkg, Set<String> chosen, Runnable save) {
         M3Switch sw = new M3Switch(this, chosen.contains(pkg));
-        row(0, M3Data.appLabel(this, pkg), null, sw, null, () -> {
+        rows.row(0, M3Data.appIcon(this, pkg), M3Data.appLabel(this, pkg), null, sw, null, () -> {
             if (!chosen.remove(pkg)) chosen.add(pkg);
             sw.set(chosen.contains(pkg));
             save.run();
@@ -495,7 +447,7 @@ public class M3Settings extends Activity {
             Toast.makeText(this, "Xperience removed", Toast.LENGTH_SHORT).show();
             showMain(mainFocus);
         }, null);
-        for (Runnable s : shapes) s.run();
+        rows.round();
         field.requestFocus();
     }
 }

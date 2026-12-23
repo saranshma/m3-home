@@ -11,6 +11,13 @@ if [ -n "$APK_FILE" ]; then
   APK_FILE="$(cd "$(dirname "$APK_FILE")" && (pwd -W 2>/dev/null || pwd))/$(basename "$APK_FILE")"
   SKIP_BUILD=1
 fi
+# M3 Home's top left button until another is picked in Launcher settings: inputs, quick, none or app:<package>.
+# Unset, M3 Home decides by itself: Inputs on a TV, quick actions on a stick or box.
+TOP_LEFT_BUTTON="${TOP_LEFT_BUTTON:-}"
+TOP_LEFT_OK='^(inputs|quick|none|app:[A-Za-z0-9_]+([.][A-Za-z0-9_]+)+)$'
+if [ -n "$TOP_LEFT_BUTTON" ] && ! [[ "$TOP_LEFT_BUTTON" =~ $TOP_LEFT_OK ]]; then
+  echo "ERROR: TOP_LEFT_BUTTON must be inputs, quick, none or app:<package>. Nothing was sent to the TV." >&2; exit 1
+fi
 cd "$(dirname "$0")"
 : "${TV_HOST:?set TV_HOST to the TV IP address, e.g. TV_HOST=192.168.1.50 $0}"
 TOOLS="$(cd ../tools && (pwd -W 2>/dev/null || pwd))"   # absolute (Windows form on Git Bash, for Windows Python), so the venv's Python doesn't warn about "../" in its prefix
@@ -215,6 +222,12 @@ case "$OUT" in
     exit 1 ;;
   *) echo "ERROR: pm install failed; the stock launcher was left untouched." >&2; exit 1 ;;
 esac
+# Before the launcher starts, so its first screen has it. A failure only leaves the automatic choice.
+if [ -n "$TOP_LEFT_BUTTON" ]; then
+  GOT=$("$PY" -I ../tools/tv.py "settings put global m3_home_top_left $TOP_LEFT_BUTTON; settings get global m3_home_top_left" | tr -d '\r' | tail -n 1) || GOT=""
+  if [ "$GOT" = "$TOP_LEFT_BUTTON" ]; then echo "Top left button: $TOP_LEFT_BUTTON"
+  else echo "WARNING: the top left button choice was not saved; pick it in Launcher settings on the TV." >&2; fi
+fi
 # Replacing the launcher while it is Home lets Android restart it mid-update, and on a TCL G03
 # (Android 11) that instance came up with mOccludesParent=false: Home then left the previous app or
 # HDMI picture on screen (#1101). `am start` below would only reuse it, so stop it first; the start

@@ -20,6 +20,8 @@ A Material 3 Expressive home screen for Android TV and Google TV. It is a fork o
 - **Now Playing** shows what Spotify and other apps are playing, with play, pause and next.
 - **Colours follow the artwork**, or stay on one you choose. A full-screen backdrop or a card, a pure black
   background, title logos and the rows on For you are all in Launcher settings.
+- **The top left button** opens the TV's inputs. On a stick or box, which has none, it gives quick actions: Sleep,
+  Screensaver, Bluetooth and Wi-Fi. It can open an app you pick instead, or be hidden.
 - **Hold OK on an app** to move it, uninstall it, stop its background processes or open App info.
 
 M3 Home has no movies, shows or channels of its own, and it doesn't play video. It shows what your apps and add-on

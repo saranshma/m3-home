@@ -23,7 +23,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.gathin.tvhome.HomeKeyService;
@@ -38,7 +37,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -62,7 +60,10 @@ public class M3Setup extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private int step = WELCOME;
     private FrameLayout root;
-    private LinearLayout column, content, buttons;
+    private LinearLayout column, buttons;
+    /** The rows on the right, as in Launcher settings; a page without any shows the cookie there instead. */
+    private M3Rows rows;
+    private FrameLayout decoBox;
     private TextView chip, title, body, status;
     private ImageView decoIcon;
     private M3Style.PolarShape deco;
@@ -118,7 +119,7 @@ public class M3Setup extends Activity {
         setContentView(root);
 
         // The step's cookie on the right: the expressive shape of the Inputs button, large.
-        FrameLayout decoBox = new FrameLayout(this);
+        decoBox = new FrameLayout(this);
         deco = new M3Style.PolarShape(M3Style.primaryContainer, 9, .07f);
         decoBox.setBackground(deco);
         decoIcon = new ImageView(this);
@@ -132,16 +133,21 @@ public class M3Setup extends Activity {
         column.setOrientation(LinearLayout.VERTICAL);
         column.setClipChildren(false);
         column.setClipToPadding(false);
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(u(540), -2, Gravity.START | Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(0, -2);
         cp.leftMargin = u(64);
         root.addView(column, cp);
+
+        rows = new M3Rows(this);
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(u(M3Rows.WIDTH), -1, Gravity.END);
+        rp.rightMargin = u(M3Rows.MARGIN_END);
+        root.addView(rows.scroll, rp);
 
         chip = text(9, M3Style.flex(650, 100), M3Style.onSurface);
         chip.setPadding(u(9), u(4), u(9), u(4));
         chip.setLetterSpacing(.03f);
         chip.setBackground(M3Style.round(M3Style.tertiaryContainer, 6));
         column.addView(chip, new LinearLayout.LayoutParams(-2, -2));
-        title = text(34, M3Style.flex(900, 130), M3Style.onSurface);
+        title = text(30, M3Style.flex(900, 130), M3Style.onSurface);
         title.setLetterSpacing(-.02f);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
         tp.topMargin = u(12);
@@ -149,18 +155,11 @@ public class M3Setup extends Activity {
         body = text(12, M3Style.flex(420, 100), M3Style.onSurfaceVar);
         body.setLineSpacing(u(3), 1);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
-        bp.topMargin = u(10);
+        bp.topMargin = u(16);
         column.addView(body, bp);
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setClipChildren(false);
-        content.setClipToPadding(false);
-        LinearLayout.LayoutParams ctp = new LinearLayout.LayoutParams(-1, -2);
-        ctp.topMargin = u(14);
-        column.addView(content, ctp);
         status = text(11, M3Style.flex(560, 100), M3Style.primary);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.topMargin = u(10);
+        sp.topMargin = u(12);
         column.addView(status, sp);
         buttons = new LinearLayout(this);
         buttons.setClipChildren(false);
@@ -199,12 +198,50 @@ public class M3Setup extends Activity {
         return t;
     }
 
+    /** A page with rows on the right, laid out like Launcher settings. Finish it with rowsDone(). */
+    private void rowsPage(String chipText, String titleText, String bodyText, int icon) {
+        page(chipText, titleText, bodyText, icon);
+        decoBox.setVisibility(View.GONE);
+        rows.scroll.setVisibility(View.VISIBLE);
+        rows.scroll.setAlpha(0f);
+        rows.scroll.animate().alpha(1f).setDuration(260).start();
+        place(true);
+    }
+
+    /** The text column: narrow at the top beside rows, wide and centred without them. */
+    private void place(boolean beside) {
+        FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) column.getLayoutParams();
+        cp.width = u(beside ? 320 : 540);
+        cp.gravity = Gravity.START | (beside ? Gravity.TOP : Gravity.CENTER_VERTICAL);
+        cp.topMargin = beside ? u(64) : 0;
+        column.setLayoutParams(cp);
+    }
+
+    /** Left from any row, and Down from the last, reach the page's buttons. Focuses the row at index. */
+    private void rowsDone(int index) {
+        View go = buttons.getChildAt(0);
+        go.setId(View.generateViewId());
+        View last = null;
+        for (int i = 0; i < rows.list.getChildCount(); i++) {
+            View r = rows.list.getChildAt(i);
+            if (!r.isFocusable()) continue;
+            if (!(r instanceof EditText)) r.setNextFocusLeftId(go.getId());
+            last = r;
+        }
+        if (last != null) last.setNextFocusDownId(go.getId());
+        rows.done(index);
+    }
+
     private void page(String chipText, String titleText, String bodyText, int icon) {
         chip.setText(chipText);
         chip.setVisibility(chipText == null ? View.GONE : View.VISIBLE);
         title.setText(titleText);
+        body.setMinLines(0);
         body.setText(bodyText);
-        content.removeAllViews();
+        rows.clear();
+        rows.scroll.setVisibility(View.GONE);
+        decoBox.setVisibility(View.VISIBLE);
+        place(false);
         buttons.removeAllViews();
         status.setText(null);
         status.setTextColor(M3Style.primary);
@@ -255,29 +292,24 @@ public class M3Setup extends Activity {
     private void nuvio() {
         List<ComponentName> all = M3Data.nuvios(this);
         if (all.size() > 1) {
-            page(stepChip(1), "Which Nuvio?", "This TV has more than one. Continue watching, title pages and playback "
-                    + "come from the one you pick.", R.drawable.m3_ic_movie);
-            LinearLayout list = new LinearLayout(this);
-            list.setOrientation(LinearLayout.VERTICAL);
-            list.setClipChildren(false);
-            ScrollView sv = new ScrollView(this);
-            sv.setClipChildren(false);
-            sv.setVerticalScrollBarEnabled(false);
-            list.setPadding(u(10), u(4), u(10), u(4));
-            sv.addView(list);
-            content.addView(sv, new LinearLayout.LayoutParams(-1, u(Math.min(200, 34 * all.size() + 8))));
-            List<Runnable> paints = new ArrayList<>();
-            View use = null;
+            rowsPage(stepChip(1), "Which\nNuvio?", "This TV has more than one. Continue watching, title pages and "
+                    + "playback come from the one you pick. Press Left for Next.", R.drawable.m3_ic_movie);
+            rows.section("Installed");
+            List<Runnable> marks = new ArrayList<>();
+            int use = 0;
             for (ComponentName cn : all) {
                 String p = cn.getPackageName();
-                View r = checkRow(list, p, M3Data.nuvioName(this, p), () -> p.equals(M3Data.nuvio(this)), () -> {
+                View[] r = new View[1];
+                r[0] = rows.row(0, M3Data.appIcon(this, p), M3Data.nuvioName(this, p), null, null, null, () -> {
                     M3Data.setNuvio(this, p);
-                    for (Runnable paint : paints) paint.run();
-                }, paints);
-                if (p.equals(M3Data.nuvio(this))) use = r;
+                    for (Runnable m : marks) m.run();
+                }, null);
+                marks.add(() -> M3Rows.setValue(r[0], p.equals(M3Data.nuvio(this)) ? "✓" : null));
+                if (p.equals(M3Data.nuvio(this))) use = rows.list.indexOfChild(r[0]);
             }
+            for (Runnable m : marks) m.run();
             pill("Next", R.drawable.m3_ic_next, () -> show(LIVE));
-            if (use != null) use.requestFocus();
+            rowsDone(use);
         } else if (all.size() == 1) {
             page(stepChip(1), "Nuvio is ready", "Continue watching, title pages and playback open in Nuvio. "
                     + "Nothing to do here.", R.drawable.m3_ic_movie);
@@ -295,19 +327,8 @@ public class M3Setup extends Activity {
     }
 
     private void live() {
-        page(stepChip(2), "Live TV apps", "Which apps do you watch Live TV in? Each gets a card on the Live tab. "
-                + "Pick any number, or none.", R.drawable.m3_ic_live);
-        ScrollView sv = new ScrollView(this);
-        sv.setClipChildren(false);
-        sv.setClipToPadding(false);
-        sv.setVerticalScrollBarEnabled(false);
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setClipChildren(false);
-        list.setPadding(u(10), u(4), u(10), u(4));    // room for a focused row to grow inside the scroll area
-        sv.addView(list);
-        content.addView(sv, new LinearLayout.LayoutParams(-1, u(200)));
-
+        rowsPage(stepChip(2), "Live TV\napps", "Which apps do you watch Live TV in? Each gets a card on the Live tab. "
+                + "Pick any number, or none, then press Left for Next.", R.drawable.m3_ic_live);
         PackageManager pm = getPackageManager();
         List<String> suggested = new ArrayList<>(), others = new ArrayList<>();
         Set<String> tvInputApps = new LinkedHashSet<>();
@@ -320,12 +341,11 @@ public class M3Setup extends Activity {
             if (M3Data.KNOWN_LIVE.contains(p) || tvInputApps.contains(p) || liveChosen.contains(p)) suggested.add(p);
             else others.add(p);
         }
-        View first = null;
-        if (!suggested.isEmpty()) list.addView(header("Suggested"));
-        for (String p : suggested) { View r = checkRow(list, p); if (first == null) first = r; }
-        if (!others.isEmpty()) list.addView(header("Other apps"));
+        if (!suggested.isEmpty()) rows.section("Suggested");
+        for (String p : suggested) liveRow(p);
         others.sort((a, b) -> label(a).compareToIgnoreCase(label(b)));
-        for (String p : others) { View r = checkRow(list, p); if (first == null) first = r; }
+        if (!others.isEmpty()) rows.section("Other apps");
+        for (String p : others) liveRow(p);
         pill("Next", R.drawable.m3_ic_next, () -> {
             List<String> keep = new ArrayList<>();
             for (String p : suggested) if (liveChosen.contains(p)) keep.add(p);
@@ -333,14 +353,16 @@ public class M3Setup extends Activity {
             M3Data.setLiveApps(this, keep);
             show(XPERIENCE);
         });
-        if (first != null) first.requestFocus(); else buttons.getChildAt(0).requestFocus();
+        rowsDone(0);
+        if (suggested.isEmpty() && others.isEmpty()) buttons.getChildAt(0).requestFocus();
     }
 
-    private TextView header(String s) {
-        TextView h = text(10, M3Style.flex(650, 100), M3Style.onSurfaceVar);
-        h.setText(s);
-        h.setPadding(u(12), u(8), 0, u(6));
-        return h;
+    private void liveRow(String pkg) {
+        M3Switch sw = new M3Switch(this, liveChosen.contains(pkg));
+        rows.row(0, M3Data.appIcon(this, pkg), label(pkg), null, sw, null, () -> {
+            if (!liveChosen.remove(pkg)) liveChosen.add(pkg);
+            sw.set(liveChosen.contains(pkg));
+        }, null);
     }
 
     private String label(String pkg) {
@@ -352,52 +374,8 @@ public class M3Setup extends Activity {
         }
     }
 
-    private View checkRow(LinearLayout list, String pkg) {
-        return checkRow(list, pkg, label(pkg), () -> liveChosen.contains(pkg), () -> {
-            if (!liveChosen.remove(pkg)) liveChosen.add(pkg);
-        }, new ArrayList<>());
-    }
-
-    /** An app with a tick. Its repainting goes into paints, for lists where picking one changes another. */
-    private View checkRow(LinearLayout list, String pkg, String label, java.util.function.BooleanSupplier isOn,
-            Runnable pick, List<Runnable> paints) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(u(12), 0, u(14), 0);
-        row.setFocusable(true);
-        ImageView ic = new ImageView(this);
-        try { ic.setImageDrawable(getPackageManager().getApplicationIcon(pkg)); } catch (PackageManager.NameNotFoundException ignored) { }
-        row.addView(ic, new LinearLayout.LayoutParams(u(18), u(18)));
-        TextView name = text(12, M3Style.flex(680, 100), M3Style.onSurface);
-        name.setText(label);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
-        np.leftMargin = u(10);
-        row.addView(name, np);
-        TextView mark = text(12, M3Style.flex(800, 100), M3Style.onSurface);
-        row.addView(mark);
-        Runnable paint = () -> {
-            boolean f = row.isFocused(), on = isOn.getAsBoolean();
-            row.setBackground(f ? M3Style.round(M3Style.primary, 99) : on ? M3Style.round(M3Style.secondaryContainer, 99) : null);
-            int fg = f ? M3Style.onPrimary : on ? M3Style.onSecondaryContainer : M3Style.onSurface;
-            name.setTextColor(fg);
-            mark.setTextColor(fg);
-            mark.setText(on ? "✓" : "");
-        };
-        row.setOnFocusChangeListener((v, has) -> { paint.run(); M3Style.springScale(v, has ? 1.03f : 1f); });
-        row.setOnClickListener(v -> {
-            pick.run();
-            paint.run();
-        });
-        paints.add(paint);
-        paint.run();
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, u(32));
-        lp.topMargin = u(2);
-        list.addView(row, lp);
-        return row;
-    }
-
     private void xperience() {
-        page(stepChip(3), "Connect Xperience", "Your Xperience add-on picks the movies and shows on For you, and "
+        rowsPage(stepChip(3), "Connect\nXperience", "Your Xperience add-on picks the movies and shows on For you, and "
                 + "powers search. Paste your add-on's link: it ends in /manifest.json. Tip: the Google TV app on your "
                 + "phone has a keyboard, so you can paste it from there.", R.drawable.m3_ic_search);
         EditText field = new EditText(this);
@@ -417,7 +395,8 @@ public class M3Setup extends Activity {
         };
         field.setOnFocusChangeListener((v, has) -> paint.run());
         paint.run();
-        content.addView(field, new LinearLayout.LayoutParams(-1, u(38)));
+        rows.section("Your add-on's link");
+        rows.list.addView(field, new LinearLayout.LayoutParams(-1, u(38)));
         Runnable connect = () -> {
             String url = field.getText().toString().trim();
             if (!url.startsWith("https://") || !url.endsWith("/manifest.json")) {
@@ -447,7 +426,7 @@ public class M3Setup extends Activity {
         });
         pill("Connect", R.drawable.m3_ic_next, connect);
         pill(M3Data.hasXperience(this) ? "Keep current" : "Skip", 0, () -> show(HOME));
-        field.requestFocus();
+        rowsDone(0);
     }
 
     /** Fetches the manifest once to check it's a Stremio add-on. The link is the person's own: never logged. */
@@ -503,15 +482,14 @@ public class M3Setup extends Activity {
 
     private void home() {
         boolean real = getPackageName().equals(homePackage()), helper = helperOn();
-        page(stepChip(4), "The Home button", "Choose how the remote's Home button reaches M3 Home.",
+        rowsPage(stepChip(4), "The Home\nbutton", "Choose how the remote's Home button reaches M3 Home.",
                 R.drawable.m3_ic_settings);
-        LinearLayout cards = new LinearLayout(this);
-        cards.setClipChildren(false);
-        content.addView(cards, new LinearLayout.LayoutParams(-1, -2));
-        View a = optionCard(cards, "A  ·  Home button helper", helper ? "On" : "Easiest",
+        body.setMinLines(6);                          // each option's text is its own length: the button stays put
+        rows.section("Choose one");
+        homeRow(R.drawable.m3_ic_open, "A  ·  Home button helper", helper ? "On" : "Easiest",
                 "Turn on “M3 Home button” in Accessibility. No developer mode. The TV's own home may flash for a "
                         + "moment at start-up, and some updates switch the helper off.", this::useHelper);
-        optionCard(cards, "B  ·  The real Home", real ? "Set" : "Most reliable",
+        homeRow(R.drawable.m3_ic_settings, "B  ·  The real Home", real ? "Set" : "Most reliable",
                 "Needs Developer options once, then USB debugging on. M3 Home asks the TV itself to make it Home "
                         + "(you press Allow) and switches debugging off again.", this::useAdb);
         if (real) status("M3 Home is this TV's Home.", false);
@@ -521,43 +499,12 @@ public class M3Setup extends Activity {
                     ? "The Home button helper sends Home here." : "Home isn't set up yet: run setup again any time.";
             show(DONE);
         });
-        a.requestFocus();
+        rowsDone(0);
     }
 
-    private View optionCard(LinearLayout parent, String name, String tag, String text, Runnable action) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(u(14), u(12), u(14), u(12));
-        card.setFocusable(true);
-        TextView t = text(9, M3Style.flex(650, 100), M3Style.onSurface);
-        t.setText(tag.toUpperCase(Locale.ROOT));
-        t.setLetterSpacing(.03f);
-        card.addView(t);
-        TextView n = text(14, M3Style.flex(800, 110), M3Style.onSurface);
-        n.setText(name);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
-        np.topMargin = u(6);
-        card.addView(n, np);
-        TextView d = text(10, M3Style.flex(450, 100), M3Style.onSurfaceVar);
-        d.setText(text);
-        d.setLineSpacing(u(2), 1);
-        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, -2);
-        dp.topMargin = u(6);
-        card.addView(d, dp);
-        Runnable paint = () -> {
-            boolean f = card.isFocused();
-            card.setBackground(M3Style.round(f ? M3Style.primaryContainer : M3Style.surfaceHigh, f ? 16 : 22));
-            n.setTextColor(f ? M3Style.onPrimaryContainer : M3Style.onSurface);
-            t.setTextColor(f ? M3Style.onPrimaryContainer : M3Style.primary);
-            d.setTextColor(f ? M3Style.onPrimaryContainer : M3Style.onSurfaceVar);
-        };
-        card.setOnFocusChangeListener((v, has) -> { paint.run(); M3Style.springScale(v, has ? 1.04f : 1f); });
-        card.setOnClickListener(v -> { if (!busy) action.run(); });
-        paint.run();
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        if (parent.getChildCount() > 0) lp.leftMargin = u(12);
-        parent.addView(card, lp);
-        return card;
+    /** One way to set Home; what it means shows on the left while it has focus, as in Launcher settings. */
+    private void homeRow(int icon, String name, String tag, String text, Runnable action) {
+        rows.row(icon, null, name, tag, null, () -> body.setText(text), () -> { if (!busy) action.run(); }, null);
     }
 
     /** Option A: note the TV's launcher for stock_home_redirect, then open Accessibility to switch the helper on. */
@@ -667,7 +614,8 @@ public class M3Setup extends Activity {
         s.append("Live TV: ").append(live == 0 ? "no apps" : live == 1 ? "1 app" : live + " apps").append(".\n");
         s.append(M3Data.hasXperience(this) ? "Xperience: connected.\n" : "Xperience: not connected.\n");
         s.append(homeResult != null ? homeResult : "");
-        page(null, "You're all set", s + "\n\nTo run setup again, long-press the settings button on Home.",
+        page(null, "You're all set", s + "\n\nTo change the top left button, hold OK on it. To run setup again, hold OK "
+                        + "on the settings button.",
                 R.drawable.m3_ic_play);
         pill("Go to Home", R.drawable.m3_ic_play, this::finishSetup).requestFocus();
     }

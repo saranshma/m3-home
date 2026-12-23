@@ -14,6 +14,7 @@
 #                             Omitted, app\build.gradle's default is used and nothing changes.
 #        [-BootListing]       builds the do-nothing BootListing receiver enabled, so Hisense's Launch Management
 #                             lists the launcher and it can be switched on there (songshan, Android 11; #3304)
+#        [-TopLeftButton inputs|quick|none|app:<package>] M3 Home's top left button (automatic when omitted)
 #        [-ApkFile <path>]    installs a downloaded m3-home.apk instead of building one
 param(
     [string]$TvHost = $env:TV_HOST,
@@ -23,13 +24,17 @@ param(
     [switch]$RestoreKeyServices,
     [string]$LauncherApplicationId = $env:LAUNCHER_APPLICATION_ID,
     [switch]$BootListing = ($env:BOOT_LISTING -eq '1'),
-    [string]$ApkFile = $env:APK_FILE
+    [string]$ApkFile = $env:APK_FILE,
+    [string]$TopLeftButton = $env:TOP_LEFT_BUTTON
 )
 $ErrorActionPreference = 'Stop'
 # Pipe plain UTF-8 to native commands; the default here prepends a BOM that corrupts the first command.
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 if (-not $TvHost) { throw 'pass -TvHost <tv ip> or set $env:TV_HOST' }
 $env:TV_HOST = $TvHost
+if ($TopLeftButton -and $TopLeftButton -cnotmatch '^(inputs|quick|none|app:[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+)\z') {
+    throw '-TopLeftButton must be inputs, quick, none or app:<package>. Nothing was sent to the TV.'
+}
 # Resolved before Set-Location, so a relative path means what it did where the command was typed.
 if ($ApkFile) {
     if (-not (Test-Path $ApkFile)) { throw "-ApkFile $ApkFile does not exist. Nothing was sent to the TV." }
@@ -167,6 +172,12 @@ if ("$out" -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
     throw "$appId is already on this TV, signed with another key (an older cleanyourtv or M3 Home build), so Android won't update it. Nothing was changed. Give the TV its own launcher back first (pm enable --user 0 <its package>, then check that Home opens it), uninstall $appId, and run this again."
 }
 if ($LASTEXITCODE -ne 0 -or "$out" -notmatch 'Success') { throw 'pm install failed; the stock launcher was left untouched' }
+# Before the launcher starts, so its first screen has it. A failure only leaves the automatic choice.
+if ($TopLeftButton) {
+    $got = & $py -I ..\tools\tv.py "settings put global m3_home_top_left $TopLeftButton; settings get global m3_home_top_left" | Select-Object -Last 1
+    if ("$got".Trim() -ceq $TopLeftButton) { Write-Host "Top left button: $TopLeftButton" }
+    else { Write-Warning 'the top left button choice was not saved; pick it in Launcher settings on the TV.' }
+}
 # Stop the instance Android restarted mid-update, which can come up non-occluding (see build-and-install.sh,
 # #1101), and write back a key helper the force stop took off the list. Through stdin: Windows PowerShell 5.1
 # drops the inner double quotes from a native argument.

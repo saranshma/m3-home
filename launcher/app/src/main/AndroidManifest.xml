@@ -27,6 +27,9 @@
     <!-- M3E fork: read other apps' channels, preview programs and Watch Next rows. Runtime permission:
          adb shell pm grant com.gathin.tvhome android.permission.READ_TV_LISTINGS -->
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+    <!-- M3E fork: Google TV's pairing page opens only for apps that hold this. Asked for when Bluetooth is first
+         picked in the quick actions; M3 Home itself uses no Bluetooth. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- M3E fork: posters and the Xperience catalogs. Upstream has no network on purpose; this fork does. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- YaOS (Yandex TV OS): HDMI, AV and the tuner all play in com.yandex.tv.live, whose activities require
@@ -50,6 +53,13 @@
         </intent>
         <intent>
             <action android:name="android.settings.MANAGE_APPLICATIONS_SETTINGS" />
+        </intent>
+        <!-- M3 Home's quick actions offer Bluetooth only where one of these opens. -->
+        <intent>
+            <action android:name="android.settings.BLUETOOTH_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.google.android.intent.action.CONNECT_INPUT" />
         </intent>
         <!-- The tile menu and the app library offer App info only where this resolves (SystemSettings.appInfo). -->
         <intent>

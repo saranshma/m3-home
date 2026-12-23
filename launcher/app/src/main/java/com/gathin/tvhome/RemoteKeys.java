@@ -391,6 +391,11 @@ final class RemoteKeys {
         }
     }
 
+    /** Runs an action word for M3 Home's quick actions (InputNamesBridge). */
+    static void act(Context ctx, String word) {
+        runAction(ctx, word);
+    }
+
     /** Runs an action word; false for an app or an input. Needs no permission the launcher does not already have. */
     private static boolean runAction(Context ctx, String target) {
         if (!isAction(target)) return false;

@@ -21,6 +21,16 @@ public final class InputNamesBridge {
         return false;
     }
 
+    /** Runs one of RemoteKeys' action words: "sleep", "screensaver", "wifi". */
+    public static void action(android.content.Context context, String word) {
+        RemoteKeys.act(context, word);
+    }
+
+    /** Whether "sleep" can work now: Android gives it to a running accessibility helper only, from Android 9. */
+    public static boolean canSleep() {
+        return android.os.Build.VERSION.SDK_INT >= 28 && (HomeKeyService.running != null || InputKeyService.running != null);
+    }
+
     /** restore_key_services for the m3 home: puts back the remote's helpers after a force stop, as MainActivity does. */
     public static void restoreKeyServices(android.content.Context context) {
         if (Config.load(context).restoreKeyServices) ServiceRepair.restore(context);

@@ -841,6 +841,30 @@ public final class M3Data {
         }
     }
 
+    /** An app's icon with the launcher's rounded corners: many TV apps ship a plain square. */
+    static android.graphics.drawable.Drawable appIcon(Context c, String pkg) {
+        return appIcon(c, pkg, .26f);
+    }
+
+    /** The same, with corners of round times its size: .5 is a circle. */
+    static android.graphics.drawable.Drawable appIcon(Context c, String pkg, float round) {
+        try {
+            android.graphics.drawable.Drawable d = c.getPackageManager().getApplicationIcon(pkg);
+            int size = M3Style.u(40);
+            android.graphics.Bitmap flat = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+            d.setBounds(0, 0, size, size);
+            d.draw(new android.graphics.Canvas(flat));
+            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setShader(new android.graphics.BitmapShader(flat, android.graphics.Shader.TileMode.CLAMP,
+                    android.graphics.Shader.TileMode.CLAMP));
+            new android.graphics.Canvas(out).drawRoundRect(0, 0, size, size, size * round, size * round, p);
+            return new android.graphics.drawable.BitmapDrawable(c.getResources(), out);
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
+
     public static Item tivimate(Context c) {
         return liveApp(c, TIVIMATE);
     }
@@ -870,7 +894,9 @@ public final class M3Data {
     public static void setOpt(Context c, String key, Object v) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         SharedPreferences.Editor e = p.edit();
-        if (v instanceof Boolean) e.putBoolean(key, (Boolean) v); else e.putInt(key, (Integer) v);
+        if (v instanceof Boolean) e.putBoolean(key, (Boolean) v);
+        else if (v instanceof String) e.putString(key, (String) v);
+        else e.putInt(key, (Integer) v);
         e.putInt("settings_rev", p.getInt("settings_rev", 0) + 1).apply();
     }
 
@@ -881,6 +907,51 @@ public final class M3Data {
     public static void bumpSettings(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         p.edit().putInt("settings_rev", p.getInt("settings_rev", 0) + 1).apply();
+    }
+
+    /** What the button at the top left does: one of these, or TL_APP and a package name. */
+    static final String TL_INPUTS = "inputs", TL_QUICK = "quick", TL_NONE = "none", TL_APP = "app:";
+    /** The install script's TOP_LEFT_BUTTON, written with `settings put global`: used until one is picked here. */
+    static final String TL_INSTALLED = "m3_home_top_left";
+
+    static String topLeft(Context c) {
+        String installed = null;
+        try {
+            installed = android.provider.Settings.Global.getString(c.getContentResolver(), TL_INSTALLED);
+        } catch (RuntimeException ignored) { }
+        return topLeft(topLeftPick(c), installed, hasInputs(c), p -> launchIntent(c, p) != null);
+    }
+
+    /** The choice made in Launcher settings, "" for automatic. */
+    static String topLeftPick(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("top_left", "");
+    }
+
+    /** The first choice that works here, else Inputs where there are any and quick actions where there are none. */
+    static String topLeft(String picked, String installed, boolean inputs, java.util.function.Predicate<String> hasApp) {
+        for (String s : new String[]{picked, installed}) {
+            if (s == null) continue;
+            if (s.equals(TL_QUICK) || s.equals(TL_NONE) || s.equals(TL_INPUTS) && inputs) return s;
+            if (s.startsWith(TL_APP) && hasApp.test(s.substring(TL_APP.length()))) return s;
+        }
+        return inputs ? TL_INPUTS : TL_QUICK;
+    }
+
+    /** Whether this device has inputs to switch to (HDMI ports and the like): a TV does, a stick or a box doesn't. */
+    static boolean hasInputs(Context c) {
+        android.media.tv.TvInputManager tim =
+                (android.media.tv.TvInputManager) c.getSystemService(Context.TV_INPUT_SERVICE);
+        if (tim == null) return false;
+        try {
+            for (android.media.tv.TvInputInfo i : tim.getTvInputList())
+                if (i.isPassthroughInput() && i.getParentId() == null) return true;
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    static String topLeftName(Context c, String what) {
+        return what.equals(TL_INPUTS) ? "Inputs" : what.equals(TL_QUICK) ? "Quick actions" : what.equals(TL_NONE) ? "Hidden"
+                : appLabel(c, what.substring(TL_APP.length()));
     }
 
     public static void clearXperience(Context c) {

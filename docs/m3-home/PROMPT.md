@@ -44,6 +44,14 @@ Install
 - Download the APK from the repo's latest release and compare its SHA-256 with the one in the release notes. If I
   prefer to build it, run `./gradlew assembleGeneral` in `launcher/` with JDK 17.
 - Set up the tools: `python3 -m venv tools/venv && tools/venv/bin/pip install -r tools/requirements.txt`.
+- Check whether it is a TV or a stick or box: `adb shell dumpsys tv_input | grep -c hdmi_port=`. If it prints 0 there are
+  no HDMI inputs, so M3 Home's Inputs button at the top left would have nothing to show. Then ask me what that button
+  should do, in one question:
+  - Quick actions (recommended): a small menu with Sleep, Screensaver, Bluetooth and Wi-Fi. Use `quick`.
+  - Open an app: list the TV apps I have installed and let me pick one. Use `app:<package>`.
+  - Hide it: the tabs move to the left. Use `none`.
+  Add my answer to the command below as `TOP_LEFT_BUTTON=<value>` (`-TopLeftButton <value>` on Windows). On a TV with
+  HDMI inputs don't ask and leave it out: the button shows the inputs.
 - Run this from the repo folder. It installs M3 Home, makes it Home, and turns on its helpers for the remote's Home,
   Settings and Input buttons:
   `TV_HOST=<tv ip> APK_FILE=<path to m3-home.apk> HOME_KEY_SERVICE=1 INPUT_KEY_SERVICE=1 RESTORE_KEY_SERVICES=1 launcher/build-and-install.sh`
@@ -66,6 +74,7 @@ Clean up the TV, only if I say yes
   `tools/restore.sh` can undo it.
 
 Finish
+- Tell me I can change the top left button any time: hold OK on it, or Launcher settings > Top left button.
 - Ask me to try the real remote: Home, OK, holding OK, Back, one Live TV channel, and the Settings button, which should
   open a small menu at the top right with System settings and Launcher settings. If it opens something else, find the
   code the button sends and add it as `docs/REMOTE.md` or the comments in `config.xml` describe.

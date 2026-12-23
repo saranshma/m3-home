@@ -107,7 +107,9 @@ public class M3Home extends Activity {
     private final ColorDrawable windowColor = new ColorDrawable(M3Style.surface);
     private int bgGen;
     private M3Style.PolarShape inputsShape;
+    /** The top left button: Inputs, or what Launcher settings gives it instead (topLeft, M3Data.topLeft). */
     private ImageView inputsBtn;
+    private String topLeft;
     private android.widget.PopupWindow inputsMenu, appMenu;
     /** Open Home with its Inputs menu showing (RemoteKeys' "inputs", InputsRequestActivity). */
     public static final String ACTION_INPUTS = "com.gathin.tvhome.m3.INPUTS";
@@ -255,7 +257,8 @@ public class M3Home extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, @NonNull String[] p, @NonNull int[] r) {
-        selectTab(tab, true);
+        if (code == ASK_BLUETOOTH) bluetoothAnswered(r);
+        else selectTab(tab, true);
     }
 
     @Override
@@ -446,22 +449,41 @@ public class M3Home extends Activity {
         tp.setMargins(u(44), u(16), u(44), 0);
         root.addView(top, tp);
 
-        // Inputs: the expressive cookie shape, opening a menu of the TV's HDMI inputs (the PS5 and so on).
+        // Top left: the expressive cookie shape, opening a menu of the TV's HDMI inputs (the PS5 and so on), or on a
+        // stick or box, which has none, quick actions. Launcher settings can make it an app, or hide it.
+        topLeft = M3Data.topLeft(this);
         inputsShape = new M3Style.PolarShape(M3Style.tertiary, 9, .07f);
         inputsBtn = new ImageView(this);
         inputsBtn.setBackground(inputsShape);
-        inputsBtn.setImageResource(R.drawable.m3_ic_input);
+        inputsBtn.setImageResource(topLeft.equals(M3Data.TL_QUICK) ? R.drawable.m3_ic_quick : R.drawable.m3_ic_input);
         inputsBtn.setScaleType(ImageView.ScaleType.FIT_CENTER);
         inputsBtn.setPadding(u(11), u(11), u(11), u(11));
+        String topLeftApp = topLeft.startsWith(M3Data.TL_APP) ? topLeft.substring(M3Data.TL_APP.length()) : null;
+        if (topLeftApp != null) {
+            inputsBtn.setImageDrawable(M3Data.appIcon(this, topLeftApp, .5f));
+            inputsBtn.setPadding(u(7), u(7), u(7), u(7));
+        }
         inputsBtn.setFocusable(true);
-        inputsBtn.setContentDescription("Inputs");
+        inputsBtn.setContentDescription(M3Data.topLeftName(this, topLeft));
         inputsBtn.setOnFocusChangeListener((v, has) -> {
             M3Style.springScale(v, has ? 1.15f : 1f);
             inputsBtn.animate().rotation(has ? 360f / 9 / 2 : 0).setDuration(380)
                     .setInterpolator(new OvershootInterpolator(2.2f)).start();
             paintInputs();
         });
-        inputsBtn.setOnClickListener(v -> showInputs());
+        inputsBtn.setOnClickListener(v -> {
+            if (topLeftApp != null) {
+                Intent i = M3Data.launchIntent(this, topLeftApp);
+                if (i != null) launch(i); else Toast.makeText(this, "That app isn't installed", Toast.LENGTH_SHORT).show();
+            } else if (topLeft.equals(M3Data.TL_QUICK)) showQuickActions();
+            else showInputs();
+        });
+        inputsBtn.setOnLongClickListener(v -> {
+            launch(new Intent(this, M3Settings.class).putExtra(M3Settings.EXTRA_TOP_LEFT, true));
+            return true;
+        });
+        boolean corner = !topLeft.equals(M3Data.TL_NONE);
+        if (!corner) inputsBtn.setVisibility(View.GONE);
         top.addView(inputsBtn, new LinearLayout.LayoutParams(u(40), u(40)));
 
         // Coming up from the content, focus lands on the current tab, never a neighbour (that would switch tabs).
@@ -477,7 +499,7 @@ public class M3Home extends Activity {
         tabBar.setClipChildren(false);
         tabBar.setClipToPadding(false);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-2, -1);
-        barLp.leftMargin = u(12);
+        barLp.leftMargin = corner ? u(12) : 0;
         top.addView(tabBar, barLp);
         for (int i = 0; i < TABS.length; i++) {
             TabView t = new TabView(this, i);
@@ -502,6 +524,10 @@ public class M3Home extends Activity {
         gear.setNextFocusRightId(gear.getId());
         inputsBtn.setId(View.generateViewId());
         inputsBtn.setNextFocusLeftId(inputsBtn.getId());
+        if (!corner) {                                // the first tab is the end then
+            tabViews.get(0).setId(View.generateViewId());
+            tabViews.get(0).setNextFocusLeftId(tabViews.get(0).getId());
+        }
         // Long-press settings: M3 Home's own setup (Nuvio, Live TV apps, Xperience, the Home button) again.
         iconButtons.get(iconButtons.size() - 1).setOnLongClickListener(v -> {
             startActivity(new Intent(this, M3Setup.class));
@@ -633,7 +659,8 @@ public class M3Home extends Activity {
     private void paintInputs() {
         boolean f = inputsBtn.isFocused();
         inputsShape.setColor(f ? M3Style.primary : M3Style.tertiary);
-        inputsBtn.setImageTintList(ColorStateList.valueOf(f ? M3Style.onPrimary : M3Style.surface));
+        inputsBtn.setImageTintList(topLeft.startsWith(M3Data.TL_APP) ? null       // an app keeps its own colours
+                : ColorStateList.valueOf(f ? M3Style.onPrimary : M3Style.surface));
     }
 
     /**
@@ -702,6 +729,68 @@ public class M3Home extends Activity {
         int x = Math.max(u(12), Math.min(at[0], root.getWidth() - u(200) - u(12)));   // on screen at the right edge
         appMenu.showAtLocation(root, Gravity.TOP | Gravity.START, x, Math.max(u(12), y));
         list.getChildAt(1).requestFocus();
+    }
+
+    /** Quick actions, the top left button's menu where there are no inputs: only what works on this device. */
+    private void showQuickActions() {
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(u(8), u(10), u(8), u(8));
+        list.setClipToPadding(false);
+        list.setBackground(M3Style.round(M3Style.surfaceHigh, 22));
+        TextView head = text(10, M3Style.flex(650, 100));
+        head.setText("Quick actions");
+        head.setTextColor(M3Style.onSurfaceVar);
+        head.setPadding(u(12), 0, 0, u(8));
+        list.addView(head);
+        if (com.gathin.tvhome.InputNamesBridge.canSleep()) addMenuRow(list, R.drawable.m3_ic_sleep, "Sleep", null,
+                () -> com.gathin.tvhome.InputNamesBridge.action(this, "sleep"));
+        addMenuRow(list, R.drawable.m3_ic_picture, "Screensaver", null,
+                () -> com.gathin.tvhome.InputNamesBridge.action(this, "screensaver"));
+        Intent bluetooth = bluetoothPage();
+        if (bluetooth != null) addMenuRow(list, R.drawable.m3_ic_bluetooth, "Bluetooth", null,
+                () -> openBluetooth(bluetooth));
+        addMenuRow(list, R.drawable.m3_ic_wifi, "Wi-Fi", null,
+                () -> com.gathin.tvhome.InputNamesBridge.action(this, "wifi"));
+        appMenu = new android.widget.PopupWindow(list, u(220), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        appMenu.setElevation(u(12));
+        appMenu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        appMenu.showAsDropDown(inputsBtn, 0, u(8));
+        list.getChildAt(1).requestFocus();
+    }
+
+    /** The TV's Bluetooth page, or Android TV's "pair a remote or accessory"; null where neither opens. */
+    private Intent bluetoothPage() {
+        for (String action : new String[]{Settings.ACTION_BLUETOOTH_SETTINGS, "com.google.android.intent.action.CONNECT_INPUT"}) {
+            Intent i = new Intent(action);
+            android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+            if (r == null || !r.activityInfo.exported || r.activityInfo.name.contains("Dummy")) continue;
+            String need = r.activityInfo.permission;
+            if (need == null || need.equals(BLUETOOTH_CONNECT) || checkSelfPermission(need) == PackageManager.PERMISSION_GRANTED)
+                return i.putExtra(NEEDS, need);
+        }
+        return null;
+    }
+
+    private static final String BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT", NEEDS = "m3_needs";
+    private static final int ASK_BLUETOOTH = 31;
+
+    /** Google TV opens its pairing page only for apps with Bluetooth access, and refuses the rest without an error:
+     *  ask for it the first time. */
+    private void openBluetooth(Intent page) {
+        String need = page.getStringExtra(NEEDS);
+        page.removeExtra(NEEDS);
+        if (need == null || checkSelfPermission(need) == PackageManager.PERMISSION_GRANTED) launch(page);
+        else requestPermissions(new String[]{need}, ASK_BLUETOOTH);
+    }
+
+    /** After the answer: the pairing page, or the TV's Settings, which leads there too. */
+    private void bluetoothAnswered(int[] results) {
+        Intent page = bluetoothPage();
+        if (page == null || results.length == 0) return;                 // no answer: the question was dismissed
+        page.removeExtra(NEEDS);
+        launch(results[0] == PackageManager.PERMISSION_GRANTED ? page
+                : com.gathin.tvhome.InputNamesBridge.systemSettings(this));
     }
 
     /** The gear: a drop-down like Inputs, with the TV's settings and this launcher's. */
@@ -838,7 +927,7 @@ public class M3Home extends Activity {
         inputsMenu = new android.widget.PopupWindow(list, u(250), ViewGroup.LayoutParams.WRAP_CONTENT, true);
         inputsMenu.setElevation(u(12));
         inputsMenu.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        inputsMenu.showAsDropDown(inputsBtn, 0, u(8));
+        inputsMenu.showAsDropDown(topLeft.equals(M3Data.TL_NONE) ? tabBar : inputsBtn, 0, u(8));
         list.getChildAt(1).requestFocus();
     }
 

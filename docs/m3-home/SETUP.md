@@ -149,7 +149,12 @@ doesn't read your notifications.
 | Hold OK on an app | Move, Uninstall, Force stop, App info |
 | OK on the gear | TV settings or Launcher settings |
 | The remote's Settings button | The same menu, over any app. Without the Home button helper, only on M3 Home. |
+| OK at the top left | The TV's inputs. On a stick or box: Sleep, Screensaver, Bluetooth and Wi-Fi |
+| Hold OK at the top left | Choose what that button does: inputs, quick actions, an app, or hidden |
 | Hold OK on the gear | Run setup again |
+
+The first time you pick Bluetooth, Google TV may ask to let M3 Home find nearby devices. Its pairing page opens only for
+apps allowed to. Choose **Don't allow** and the TV's Settings open instead.
 
 ![The menu that opens when you hold OK at the top, with Details and Trailer](screenshots/hold-ok-menu.jpg)
 
