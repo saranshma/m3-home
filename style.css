@@ -1,0 +1,134 @@
+/* The palette is M3Style.seed() from the launcher: every colour comes from one hue, --h. */
+@property --h { syntax: "<number>"; inherits: true; initial-value: 22; }
+@font-face { font-family: "Roboto Flex"; src: url(RobotoFlex-m3.ttf) format("truetype"); font-weight: 400 1000; font-stretch: 75% 151%; font-display: swap; }
+
+:root { --h: 22; transition: --h 1s cubic-bezier(.2, 0, 0, 1); scroll-behavior: smooth; scroll-padding-top: 96px; }
+body {
+  --t: calc(var(--h) + 60);
+  --primary: hsl(var(--h) 90% 82%); --on-primary: hsl(var(--h) 60% 20%);
+  --secondary: hsl(var(--h) 18% 28%); --on-secondary: hsl(var(--h) 55% 92%);
+  --tertiary-box: hsl(var(--t) 50% 24%); --tertiary: hsl(var(--t) 90% 80%); --on-tertiary: hsl(var(--t) 60% 16%);
+  --surface: hsl(var(--h) 14% 6%); --box: hsl(var(--h) 12% 10.5%); --high: hsl(var(--h) 10% 15%);
+  --text: hsl(var(--h) 20% 92%); --soft: hsl(var(--h) 10% 78%);
+  margin: 0; background: var(--surface); color: var(--text);
+  font: 420 1.0625rem/1.55 "Roboto Flex", Roboto, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h1, h2 { font-weight: 900; font-stretch: 130%; letter-spacing: -.025em; line-height: 1.02; text-wrap: balance; }
+h1 { font-size: clamp(2.3rem, 6.6vw, 5.5rem); max-width: 15ch; }
+h2 { font-size: clamp(2rem, 4.4vw, 3.5rem); }
+h3 { font-size: 1.25rem; font-weight: 720; font-stretch: 108%; line-height: 1.25; }
+a { color: var(--primary); text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 16px; top: 16px; z-index: 9; background: var(--primary); color: var(--on-primary); padding: 12px 20px; border-radius: 99px; }
+
+main, .top, footer { width: min(1160px, 100% - 40px); margin-inline: auto; }
+main > section { margin-top: clamp(88px, 12vw, 160px); }
+.lead { color: var(--soft); font-size: 1.1875rem; max-width: 56ch; margin-top: 16px; }
+.note { color: var(--soft); margin-top: 24px; max-width: 70ch; }
+
+/* buttons and pills */
+.btn {
+  display: inline-flex; align-items: center; min-height: 52px; padding: 0 26px; border: 0; border-radius: 26px; cursor: pointer;
+  font: inherit; font-weight: 680; font-stretch: 106%; line-height: 1.2; text-decoration: none;
+  transition: border-radius .35s cubic-bezier(.34, 1.56, .64, 1);
+}
+.btn[hidden] { display: none; }
+.btn:hover, .btn:active { border-radius: 14px; }
+.filled { background: var(--primary); color: var(--on-primary); }
+.tonal { background: var(--secondary); color: var(--on-secondary); }
+.bar { display: flex; gap: 2px; padding: 5px; border-radius: 99px; background: var(--high); }
+.bar > * {
+  display: flex; align-items: center; min-height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: none; color: var(--text);
+  font: inherit; font-size: 1rem; font-weight: 620; text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.bar > :hover { background: hsl(var(--h) 14% 21%); }
+.bar > [aria-selected=true] { background: var(--primary); color: var(--on-primary); }
+
+/* top bar, laid out like the launcher's */
+.top { position: sticky; top: 12px; z-index: 5; display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+.top::before { content: ""; position: absolute; z-index: -1; inset: -32px -20px -18px; background: linear-gradient(var(--surface) 70%, transparent); pointer-events: none; }
+.cookie { width: 54px; height: 54px; flex: none; border-radius: 50%; }
+.cookie svg { display: block; transition: transform .7s cubic-bezier(.34, 1.56, .64, 1); }
+.cookie:hover svg { transform: rotate(40deg); }
+.c1 { fill: var(--tertiary); } .c2 { fill: var(--on-tertiary); }
+.top .git { margin-left: auto; min-height: 54px; }
+
+main > .hero { margin-top: clamp(48px, 8vw, 96px); }
+.intro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 28px 48px; margin-top: 28px; }
+.intro p { font-size: 1.1875rem; color: var(--soft); max-width: 54ch; flex: 1 1 380px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+main > .demo { margin-top: 48px; }
+.screen { border-radius: clamp(14px, 2.4vw, 32px); overflow: hidden; background: var(--box); box-shadow: 0 0 0 clamp(5px, .8vw, 10px) var(--high); }
+.screen img { display: block; width: 100%; height: auto; }
+.under { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; margin-top: 30px; }
+.under p { color: var(--soft); flex: 1 1 320px; max-width: 58ch; }
+
+/* one card cut into segments, as in Launcher settings */
+.split { display: grid; grid-template-columns: 5fr 7fr; gap: 32px 64px; align-items: start; }
+.side { position: sticky; top: 110px; }
+.side p { color: var(--soft); margin-top: 20px; }
+.group { display: grid; gap: 3px; }
+.group > div { background: var(--box); padding: 20px 26px; border-radius: 6px; }
+.group > :first-child { border-radius: 28px 28px 6px 6px; }
+.group > :last-child { border-radius: 6px 6px 28px 28px; }
+dt { font-weight: 720; font-stretch: 108%; font-size: 1.125rem; }
+dd { color: var(--soft); margin-top: 2px; }
+
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 36px; }
+.way { background: var(--box); padding: clamp(24px, 3vw, 40px); border-radius: 36px 8px 8px 36px; min-width: 0; }
+.way + .way { border-radius: 8px 36px 36px 8px; }
+.way p { color: var(--soft); margin-top: 14px; }
+.way .btn { margin-top: 26px; }
+ol { list-style: none; padding: 0; counter-reset: s; margin-top: 22px; display: grid; gap: 18px; }
+ol li { counter-increment: s; display: grid; grid-template-columns: 40px 1fr; gap: 16px; align-items: center; }
+ol li::before { content: counter(s); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--secondary); color: var(--on-secondary); font-weight: 800; }
+pre { margin: 18px 0 0; padding: 18px 20px; border-radius: 18px; background: var(--surface); font: 420 .9375rem/1.55 "Roboto Flex", system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+#copied { margin-left: 14px; color: var(--soft); }
+
+/* the honest part gets the loudest box */
+.made { position: relative; overflow: hidden; isolation: isolate; background: var(--tertiary); color: var(--on-tertiary); border-radius: clamp(28px, 5vw, 56px); padding: clamp(28px, 6vw, 76px); }
+.made h2 { font-size: clamp(2.3rem, 6.4vw, 5.25rem); max-width: 11ch; }
+.big { position: absolute; z-index: -1; width: min(520px, 70%); right: -110px; top: -150px; fill: hsl(var(--t) 80% 73%); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; margin-top: 40px; }
+.cols > p { font-size: 1.25rem; line-height: 1.5; font-weight: 480; }
+.made ul { padding-left: 1.1em; margin-top: 12px; display: grid; gap: 10px; }
+.onmade { background: var(--on-tertiary); color: hsl(var(--t) 90% 92%); margin-top: 26px; }
+
+.tipbox { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px 40px; margin-top: 32px; padding: 28px clamp(24px, 3vw, 40px); border-radius: 36px; background: var(--secondary); color: var(--on-secondary); }
+.tipbox > div { flex: 1 1 340px; }
+.tipbox p { margin-top: 6px; max-width: 60ch; }
+
+footer { margin-top: 120px; padding: 36px 0 56px; color: var(--soft); font-size: .9375rem; }
+footer p + p { margin-top: 18px; max-width: 80ch; }
+footer p:first-child { display: flex; flex-wrap: wrap; gap: 8px 26px; }
+
+@media (max-width: 860px) {
+  .split, .cols, .ways { grid-template-columns: 1fr; }
+  .side { position: static; }
+  .way { border-radius: 32px 32px 8px 8px; }
+  .way + .way { border-radius: 8px 8px 32px 32px; }
+}
+@media (max-width: 640px) {
+  main, .top, footer { width: calc(100% - 32px); }
+  .top { gap: 8px; }
+  .top .git { display: none; }
+  .top .cookie { width: 48px; height: 48px; }
+  .top .bar { flex: 1; justify-content: space-between; }
+  .top::before { inset-inline: -16px; }
+  .top .bar { min-width: 0; padding: 4px; gap: 0; }
+  .bar > * { padding: 0 clamp(5px, 2.3vw, 11px); font-size: clamp(.8125rem, 3.8vw, .9375rem); }
+  .pick { width: 100%; justify-content: space-between; }
+  .pick > * { flex: 1; justify-content: center; }
+  .actions, .actions .btn, .tipbox .btn { width: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+  *, :root { transition: none !important; }
+}
+@media (max-width: 350px) {
+  .top .cookie { display: none; }
+}
