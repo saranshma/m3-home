@@ -37,9 +37,11 @@ import java.util.concurrent.Executors;
  */
 public class M3Settings extends Activity {
 
-    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5;
+    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5, HOME_APPS = 6, WEATHER = 7;
     /** Opens at the top left button's choices (holding OK on it). */
     static final String EXTRA_TOP_LEFT = "top_left";
+    /** Opens at the apps in For you's row; Back then returns to Home. */
+    static final String EXTRA_HOME_APPS = "home_apps";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -59,7 +61,9 @@ public class M3Settings extends Activity {
         super.onCreate(b);
         M3Style.init(this);
         build();
-        if (b == null && getIntent().getBooleanExtra(EXTRA_TOP_LEFT, false)) showTopLeft(); else showMain(0);
+        if (b == null && getIntent().getBooleanExtra(EXTRA_TOP_LEFT, false)) showTopLeft();
+        else if (getIntent().getBooleanExtra(EXTRA_HOME_APPS, false)) showHomeApps();
+        else showMain(0);
     }
 
     @Override
@@ -78,6 +82,7 @@ public class M3Settings extends Activity {
     @Override
     public void onBackPressed() {
         if (busy) return;
+        if (page == HOME_APPS && getIntent().getBooleanExtra(EXTRA_HOME_APPS, false)) { finish(); return; }
         if (page != MAIN) showMain(mainFocus); else super.onBackPressed();
     }
 
@@ -230,6 +235,12 @@ public class M3Settings extends Activity {
         toggle(R.drawable.m3_ic_movie, "Show artwork", "Shows you're watching appear with the show's own artwork. "
                 + "Off, or when a show has none: a picture from the episode.", "show_art", true);
 
+        choice(R.drawable.m3_ic_apps, "App icons", "Banners: each app's wide picture. Circles: round icons with the "
+                        + "name under them, as on Google TV's own home.", new String[]{"Banners", "Circles"},
+                M3Data.opt(this, "circle_apps", false) ? 1 : 0, i -> M3Data.setOpt(this, "circle_apps", i == 1));
+        row(R.drawable.m3_wx_partly, "Weather", M3Weather.on(this) ? M3Weather.place(this) : "Off", "The weather next to "
+                + "the clock, for a town you pick.", () -> { mainFocus = focusedIndex(); showWeather(null); }, null);
+
         String tl = M3Data.topLeft(this);
         row(topLeftIcon(tl), "Top left button", M3Data.topLeftName(this, tl), "What the button at the top left of "
                 + "Home does: the TV's inputs, quick actions, or an app you pick. It can be hidden too. Hold OK on the "
@@ -244,6 +255,9 @@ public class M3Settings extends Activity {
                 + "top of For you, with play, pause and next.", "now_playing", true);
 
         section("For you rows");
+        int home = M3Data.homeApps(this).size();
+        row(R.drawable.m3_ic_apps, "Your apps", home == 1 ? "1 app" : home + " apps", "Pick the apps in the first row of "
+                + "For you.", () -> { mainFocus = focusedIndex(); showHomeApps(); }, null);
         for (String[] r : M3Data.FOR_YOU_ROWS)
             toggle(0, r[1], r[0].equals("row_youtube") ? "Videos from your YouTube subscriptions."
                     : "Movies and shows from your Xperience add-on.", r[0], true);
@@ -298,9 +312,10 @@ public class M3Settings extends Activity {
         }
 
         section("Apps");
-        row(R.drawable.m3_ic_move, "Reset app order", null, "Puts Your apps back in the default order. To move one "
-                + "app, long-press it on Home and choose Move.", () -> {
+        row(R.drawable.m3_ic_move, "Reset app order", null, "Puts the Apps tab and Your apps on For you back as they "
+                + "were at first. To move one app, hold OK on it and choose Move.", () -> {
             M3Data.resetAppOrder(this);
+            showMain(focusedIndex());
             status.setText("App order reset.");
         }, null);
 
@@ -548,21 +563,87 @@ public class M3Settings extends Activity {
         }, null);
     }
 
-    // ------------------------------------------------------------------ Xperience
+    // ------------------------------------------------------------------ Your apps
 
-    private void showXperience() {
-        boolean has = M3Data.hasXperience(this);
-        clear(XPERIENCE, "Xperience", "Paste your add-on's link: it ends in /manifest.json. The Google TV app on your "
-                + "phone has a keyboard, so you can paste it from there." + (has ? " Your current link stays until a "
-                + "new one is checked." : ""));
+    private void showHomeApps() {
+        clear(HOME_APPS, "Your apps", "Switch on the apps you want in the first row of For you. New ones go to the end of "
+                + "the row.\n\nTo change their order, hold OK on an app on For you and choose Move. Every app stays on the "
+                + "Apps tab.");
+        List<String> chosen = M3Data.homeApps(this);
+        List<String> others = new ArrayList<>(new LinkedHashSet<>(M3Data.appPackages(this)));
+        others.removeAll(chosen);
+        others.sort((a, b) -> M3Data.appLabel(this, a).compareToIgnoreCase(M3Data.appLabel(this, b)));
+        Set<String> on = new LinkedHashSet<>(chosen);
+        Runnable save = () -> {
+            M3Data.setHomeApps(this, new ArrayList<>(on));
+            M3Data.bumpSettings(this);
+        };
+        if (!chosen.isEmpty()) section("On For you, in order");
+        for (String p : chosen) appRow(p, on, save);
+        if (!others.isEmpty()) section("Other apps");
+        for (String p : others) appRow(p, on, save);
+        focusRow(0);
+    }
+
+    // ------------------------------------------------------------------ Weather
+
+    /** found: towns to pick from after a search, or null. */
+    private void showWeather(List<M3Weather.Place> found) {
+        boolean on = M3Weather.on(this);
+        clear(WEATHER, "Weather", (on ? "Showing the weather for " + M3Weather.place(this) + ".\n\n" : "")
+                + "Type your town, then pick it from the list. Your town goes to Open-Meteo.com, a free weather service, "
+                + "which M3 Home asks about once an hour while Home is on screen. Nothing else is sent.");
+        EditText field = field(on ? "Another town" : "Your town", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        Runnable search = () -> {
+            String q = field.getText().toString().trim();
+            if (q.length() < 2) { status.setText("Type your town first."); return; }
+            busy = true;
+            status.setText("Looking for " + q + "…");
+            io.execute(() -> {
+                List<M3Weather.Place> got = M3Weather.search(q);
+                main.post(() -> {
+                    busy = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (got == null) { status.setText("Couldn't reach Open-Meteo. Check the TV's internet and try again."); return; }
+                    if (got.isEmpty()) { status.setText("No town called " + q + ". Check the spelling, or try a bigger one nearby."); return; }
+                    showWeather(got);
+                });
+            });
+        };
+        onDone(field, search);
+        row(R.drawable.m3_ic_search, "Search", null, null, search, null);
+        int first = -1;
+        if (found != null) {
+            section("Pick your town");
+            first = list.getChildCount();
+            for (M3Weather.Place p : found) row(0, p.name, p.where, null, () -> {
+                M3Weather.set(this, p);
+                showMain(mainFocus);
+            }, null);
+        }
+        section("Display");
+        choice(R.drawable.m3_ic_tune, "Units", null, new String[]{"Celsius", "Fahrenheit"}, M3Weather.fahrenheit(this) ? 1 : 0,
+                i -> M3Data.setOpt(this, "weather_f", i == 1));
+        if (on) row(R.drawable.m3_ic_delete, "Turn off", null, "Takes the weather off Home and forgets your town.", () -> {
+            M3Weather.clear(this);
+            showMain(mainFocus);
+        }, null);
+        if (first >= 0) focusRow(first);
+        else { rows.round(); field.requestFocus(); }
+    }
+
+    // ------------------------------------------------------------------ text fields
+
+    /** A pill-shaped text field at the end of the page. */
+    private EditText field(String hint, int type) {
         EditText field = new EditText(this);
         field.setSingleLine(true);
-        field.setHint(has ? "A new link, https://…/manifest.json" : "https://…/manifest.json");
+        field.setHint(hint);
         field.setHintTextColor(M3Style.onSurfaceVar);
         field.setTextColor(M3Style.onSurface);
         field.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(11));
         field.setTypeface(M3Style.flex(500, 100));
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        field.setInputType(type);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setPadding(u(16), 0, u(16), 0);
         Runnable paint = () -> {
@@ -575,6 +656,30 @@ public class M3Settings extends Activity {
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, u(38));
         fp.topMargin = u(4);
         list.addView(field, fp);
+        return field;
+    }
+
+    /** The keyboard's Done key: puts the keyboard away and runs the page's action. */
+    private void onDone(EditText field, Runnable action) {
+        field.setOnEditorActionListener((v, id, e) -> {
+            if (id == EditorInfo.IME_ACTION_DONE || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(field.getWindowToken(), 0);
+                action.run();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    // ------------------------------------------------------------------ Xperience
+
+    private void showXperience() {
+        boolean has = M3Data.hasXperience(this);
+        clear(XPERIENCE, "Xperience", "Paste your add-on's link: it ends in /manifest.json. The Google TV app on your "
+                + "phone has a keyboard, so you can paste it from there." + (has ? " Your current link stays until a "
+                + "new one is checked." : ""));
+        EditText field = field(has ? "A new link, https://…/manifest.json" : "https://…/manifest.json",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         Runnable connect = () -> {
             String url = field.getText().toString().trim();
             if (!url.startsWith("https://") || !url.endsWith("/manifest.json")) {
@@ -595,14 +700,7 @@ public class M3Settings extends Activity {
                 });
             });
         };
-        field.setOnEditorActionListener((v, id, e) -> {
-            if (id == EditorInfo.IME_ACTION_DONE || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
-                ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(field.getWindowToken(), 0);
-                connect.run();
-                return true;
-            }
-            return false;
-        });
+        onDone(field, connect);
         row(R.drawable.m3_ic_next, "Connect", null, null, connect, null);
         if (has) row(R.drawable.m3_ic_delete, "Remove link", null, "Takes Xperience off this TV. For you then "
                 + "shows Continue watching, your apps and YouTube only.", () -> {

@@ -153,6 +153,60 @@ public final class M3Style {
         }
     }
 
+    /**
+     * An app's icon as a circle. Adaptive icons fill it, as Android's own launchers mask them; so do plain pictures
+     * that reach the circle's edge. Others (a logo with empty space round it, a wide banner) sit inside it whole.
+     */
+    static Bitmap circleIcon(Drawable icon, int size) {
+        Bitmap flat = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(flat);
+        if (icon instanceof android.graphics.drawable.AdaptiveIconDrawable) {
+            android.graphics.drawable.AdaptiveIconDrawable a = (android.graphics.drawable.AdaptiveIconDrawable) icon;
+            int over = size / 4;                      // layers are 108 wide, of which the middle 72 show
+            for (Drawable layer : new Drawable[]{a.getBackground(), a.getForeground()}) {
+                if (layer == null) continue;
+                layer.setBounds(-over, -over, size + over, size + over);
+                layer.draw(c);
+            }
+        } else if (icon != null) {
+            int iw = Math.max(1, icon.getIntrinsicWidth()), ih = Math.max(1, icon.getIntrinsicHeight());
+            boolean wide = iw > ih * 1.2f || ih > iw * 1.2f;
+            if (!wide) {
+                icon.setBounds(0, 0, size, size);
+                icon.draw(c);
+            }
+            if (wide || !reachesEdge(flat)) {
+                flat.eraseColor(Color.TRANSPARENT);
+                float s = size * (wide ? .84f : .66f) / Math.max(iw, ih);
+                int w = Math.round(iw * s), h = Math.round(ih * s);
+                icon.setBounds((size - w) / 2, (size - h) / 2, (size + w) / 2, (size + h) / 2);
+                icon.draw(c);
+                int corner = flat.getPixel((size - w) / 2 + 1, (size - h) / 2 + 1);
+                if (Color.alpha(corner) == 255) {     // a banner on its own colour: carry the colour on
+                    c.drawColor(corner);
+                    icon.draw(c);
+                }
+            }
+        }
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        p.setShader(new android.graphics.BitmapShader(flat, android.graphics.Shader.TileMode.CLAMP,
+                android.graphics.Shader.TileMode.CLAMP));
+        new Canvas(out).drawCircle(size / 2f, size / 2f, size / 2f, p);
+        flat.recycle();
+        return out;
+    }
+
+    /** Whether the picture is solid all round, just inside the circle's edge. */
+    private static boolean reachesEdge(Bitmap b) {
+        float mid = b.getWidth() / 2f, r = mid * .94f;
+        for (int i = 0; i < 24; i++) {
+            double a = Math.PI * 2 * i / 24;
+            if (Color.alpha(b.getPixel((int) (mid + Math.cos(a) * r), (int) (mid + Math.sin(a) * r))) < 200) return false;
+        }
+        return true;
+    }
+
     /** M3 Expressive polar shapes: lobes=9 amp=.06 cookie, lobes=4 amp=.16 clover, lobes=12 amp=.05 burst. */
     public static final class PolarShape extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

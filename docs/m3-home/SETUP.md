@@ -148,12 +148,30 @@ doesn't read your notifications.
 | Left / Right at the top | The previous or next title |
 | OK at the top | Resume or play |
 | Hold OK at the top | Details, the trailer, or controls for the music that is playing |
-| Hold OK on an app | Move, Uninstall, Force stop, App info |
+| Hold OK on an app | Move (in all four directions on the Apps tab), Add to or Remove from For you, Uninstall, Force stop, App info |
 | OK on the gear | TV settings or Launcher settings |
 | The remote's Settings button | The same menu, over any app. Without the Home button helper, only on M3 Home. |
 | OK at the top left | The TV's inputs. On a stick or box: Sleep, Screensaver, Bluetooth and Wi-Fi |
 | Hold OK at the top left | Choose what that button does: inputs, quick actions, an app, or hidden |
 | Hold OK on the gear | Run setup again |
+
+### Your apps on For you
+
+The first row of For you shows the apps you choose. To change it, any of these work:
+
+- Go to the end of the row and open **Choose apps**, then switch apps on or off.
+- On the Apps tab, hold OK on an app and choose **Add to For you**. On either tab, **Remove from For you** takes it off.
+- Launcher settings > For you rows > **Your apps**.
+
+To change the order, hold OK on an app in the row and choose **Move**. The row and the Apps tab each keep their own order.
+
+For round icons with names instead of banners, choose Launcher settings > App icons > **Circles**.
+
+### Weather
+
+Launcher settings > **Weather** puts the temperature next to the clock. Type your town and pick it from the list. It is
+off until you do. The weather comes from [Open-Meteo.com](https://open-meteo.com/)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 ### Updates
 

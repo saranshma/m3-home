@@ -111,7 +111,9 @@ There are no accounts, analytics or ads in M3 Home. This is what it uses the net
 - your Xperience add-on, for its lists and your searches;
 - the image hosts named by your add-on and apps, for posters and thumbnails;
 - `images.metahub.space`, for logos and artwork. It receives a title's public IMDb number;
-- GitHub, only when you press Check for updates.
+- GitHub, only when you press Check for updates;
+- [Open-Meteo](https://open-meteo.com/), only if you turn on the weather. It receives the town you search for, then that
+  town's position to about a kilometre, once an hour while Home is on screen.
 
 Your Xperience link is private: anyone who has it can use your add-on. M3 Home keeps it in its own storage on the
 TV and doesn't log it. Don't post it in an issue or a screenshot.

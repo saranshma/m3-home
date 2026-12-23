@@ -101,6 +101,13 @@ public final class M3Data {
     public static final int LAND = 0, CONTINUE = 1, APP = 2, FEATURE = 3, GENRE = 4;
     /** A movie or show: only its landscape artwork, with the title's logo drawn into it. */
     public static final int TITLE = 5;
+    /** An app as a round icon with its name under it (Launcher settings > App icons). */
+    public static final int CIRCLE = 6;
+
+    static boolean isApp(int kind) { return kind == APP || kind == CIRCLE; }
+
+    /** How apps are drawn: wide banners, or round icons. */
+    static int appKind(Context c) { return opt(c, "circle_apps", false) ? CIRCLE : APP; }
 
     static boolean demo(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DEMO, false);
@@ -658,6 +665,7 @@ public final class M3Data {
         PackageManager pm = c.getPackageManager();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         List<Item> out = new ArrayList<>();
+        boolean circles = appKind(c) == CIRCLE;
         for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
             ActivityInfo a = ri.activityInfo;
             if (c.getPackageName().equals(a.packageName)) continue;
@@ -668,6 +676,12 @@ public final class M3Data {
             if (banner == null) banner = a.applicationInfo.loadBanner(pm);
             it.banner = banner != null;
             it.icon = banner != null ? banner : ri.loadIcon(pm);
+            if (circles) {
+                boolean own = a.icon != 0 || a.applicationInfo.icon != 0;   // else Android's stand-in icon
+                it.icon = new android.graphics.drawable.BitmapDrawable(c.getResources(),
+                        M3Style.circleIcon(own || banner == null ? ri.loadIcon(pm) : banner, M3Style.u(72)));
+                it.banner = false;
+            }
             it.meta = "App";
             it.intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
                     .setComponent(new ComponentName(a.packageName, a.name))
@@ -720,6 +734,29 @@ public final class M3Data {
 
     public static void setAppOrder(Context c, List<String> pkgs) {
         c.getSharedPreferences("m3", Context.MODE_PRIVATE).edit().putString("app_order", String.join(",", pkgs)).apply();
+    }
+
+    static final int HOME_APPS = 9;
+
+    /** The apps in For you's row, in order: the ones you chose, or the first few until you choose. */
+    static List<String> homeApps(Context c) {
+        return homeApps(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("home_apps", null), appPackages(c));
+    }
+
+    /** saved: null until something was chosen; "" when every app was taken off. Uninstalled apps drop out. */
+    static List<String> homeApps(String saved, List<String> installed) {
+        Set<String> all = new java.util.LinkedHashSet<>(installed), out = new java.util.LinkedHashSet<>();
+        if (saved == null) {
+            for (String p : all) if (out.size() < HOME_APPS) out.add(p);
+        } else {
+            for (String p : saved.split(",")) if (all.contains(p)) out.add(p);
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** Doesn't mark Home for a rebuild: Home saves its own changes with this. */
+    static void setHomeApps(Context c, List<String> pkgs) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("home_apps", String.join(",", pkgs)).apply();
     }
 
     /** Live TV apps the setup wizard suggests first, when installed. */
@@ -968,7 +1005,7 @@ public final class M3Data {
     }
 
     public static void resetAppOrder(Context c) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("app_order").apply();
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("app_order").remove("home_apps").apply();
         bumpSettings(c);
     }
 
@@ -993,7 +1030,7 @@ public final class M3Data {
         return b.length() == 0 ? null : b.toString();
     }
 
-    private static String fetch(String url) {
+    static String fetch(String url) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(8000);

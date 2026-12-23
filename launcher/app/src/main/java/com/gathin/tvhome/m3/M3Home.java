@@ -135,6 +135,8 @@ public class M3Home extends Activity {
     private Runnable onLogo;
     private final Runnable logoTimeout = this::logoSettled;
     private static final int LOGO_WAIT_MS = 1200, LOGO_W = 300, LOGO_H = 82;
+    private TextView weather;
+    private ImageView weatherIcon;
     private TextView clock, heroTitle, heroMeta, heroDesc, heroChip;
     /** The hero's one focus stop: Left/Right turn its pages, OK plays, holding OK opens showHeroMenu(). */
     private PillButton playBtn;
@@ -214,6 +216,12 @@ public class M3Home extends Activity {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             clock.setText(DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date()));
+            // The weather by it, at most once an hour and only while Home is on screen.
+            if (M3Weather.due(M3Home.this)) io.execute(() -> {
+                M3Weather.refresh(getApplicationContext());
+                main.post(M3Home.this::paintWeather);
+            });
+            paintWeather();
             main.postDelayed(this, 30_000);
         }
     };
@@ -342,13 +350,15 @@ public class M3Home extends Activity {
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
             if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 moveBy(k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+            } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                moveRow(k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
             } else if (e.getRepeatCount() == 0 && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
                     || k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE)) {
                 swallowUp = k;                        // or its key-up would open the app (or walk up to the tabs)
                 endMove();
             }
         }
-        return true;                                  // Up/Down and the rest wait until the app is put down
+        return true;                                  // the rest waits until the app is put down
     }
 
     @Override
@@ -425,7 +435,13 @@ public class M3Home extends Activity {
         FrameLayout.LayoutParams cop = new FrameLayout.LayoutParams(-1, -1);
         cop.topMargin = u(HERO_TOP);
         root.addView(content, cop);
-        content.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);   // a plain rect clip: cheap
+        // A plain rect clip: cheap. It starts just above the area, still below the tabs, so the ring round an app
+        // being moved in a row without a title isn't cut off.
+        content.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRect(0, -u(8), v.getWidth(), v.getHeight());
+            }
+        });
         content.setClipToOutline(true);
         content.setClipChildren(false);               // focus rings at the hero's edge; the outline still clips the top
         heroCard = new FrameLayout(this);
@@ -517,6 +533,7 @@ public class M3Home extends Activity {
         clock.setLetterSpacing(.02f);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
         cp.rightMargin = u(6);
+        addWeather(top);
         top.addView(clock, cp);
         micShown = M3Assistant.showMic(this);         // Launcher settings > Google Assistant
         if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false));
@@ -650,6 +667,31 @@ public class M3Home extends Activity {
         compose(null);
     }
 
+    /** The weather next to the clock, when it's on in Launcher settings: a sign and the temperature. */
+    private void addWeather(LinearLayout top) {
+        weatherIcon = new ImageView(this);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(u(20), u(20));
+        ip.rightMargin = u(5);
+        top.addView(weatherIcon, ip);
+        weather = text(18, M3Style.flex(650, 75));
+        weather.setLetterSpacing(.02f);
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(-2, -2);
+        wp.rightMargin = u(14);
+        top.addView(weather, wp);
+        paintWeather();
+    }
+
+    private void paintWeather() {
+        String now = M3Weather.label(this);
+        weather.setVisibility(now == null ? View.GONE : View.VISIBLE);
+        weatherIcon.setVisibility(now == null ? View.GONE : View.VISIBLE);
+        if (now == null) return;
+        weather.setText(now);
+        weather.setTextColor(M3Style.onSurface);
+        weatherIcon.setImageResource(M3Weather.icon(this));
+        weatherIcon.setImageTintList(ColorStateList.valueOf(M3Style.primary));
+    }
+
     private void addTopButton(LinearLayout top, int icon, Runnable action) {
         IconButton b = new IconButton(this, icon);
         b.setOnClickListener(v -> action.run());
@@ -672,7 +714,37 @@ public class M3Home extends Activity {
      */
     // ------------------------------------------------------------------ app menu
 
-    /** Long press on an app: Move, Uninstall, Force stop, App info. */
+    /** On For you itself, whose apps row has its own list and order (not a genre's page or search). */
+    private boolean onForYou() { return tab == 0 && genre == null; }
+
+    private void addToForYou(Item it) {
+        List<String> l = M3Data.homeApps(this);
+        if (!l.contains(it.subtitle)) l.add(it.subtitle);
+        M3Data.setHomeApps(this, l);
+        Toast.makeText(this, it.title + " is now on For you", Toast.LENGTH_SHORT).show();
+    }
+
+    private void removeFromForYou(Card card) {
+        Item it = card.item;
+        Row r = card.row;
+        List<String> l = M3Data.homeApps(this);
+        l.remove(it.subtitle);
+        M3Data.setHomeApps(this, l);
+        Toast.makeText(this, it.title + " is off For you. It's still in Apps.", Toast.LENGTH_SHORT).show();
+        if (!onForYou() || !(card.getParent() instanceof RecyclerView)) return;
+        RecyclerView rv = (RecyclerView) card.getParent();
+        // After the menu has closed: the next card takes the focus before this one goes, or it lands elsewhere.
+        main.postDelayed(() -> {
+            int i = r.items.indexOf(it);
+            if (i < 0 || rows.indexOf(r) < 0 || rv.getAdapter() == null) return;
+            RecyclerView.ViewHolder next = rv.findViewHolderForAdapterPosition(i + 1);
+            if (next != null) next.itemView.requestFocus();
+            r.items.remove(i);
+            rv.getAdapter().notifyItemRemoved(i);
+        }, 120);
+    }
+
+    /** Long press on an app: Move, on or off For you, Uninstall, Force stop, App info. */
     private void showAppMenu(Card card) {
         Item it = card.item;
         String pkg = it.subtitle;
@@ -687,6 +759,8 @@ public class M3Home extends Activity {
         }
         LinearLayout list = menuList(it.title);
         addMenuRow(list, R.drawable.m3_ic_move, "Move", null, () -> startMove(card));
+        if (M3Data.homeApps(this).contains(pkg)) addMenuRow(list, R.drawable.m3_ic_remove, "Remove from For you", null, () -> removeFromForYou(card));
+        else addMenuRow(list, R.drawable.m3_ic_add, "Add to For you", null, () -> addToForYou(it));
         boolean fixed = builtIn;
         addMenuRow(list, R.drawable.m3_ic_delete, "Uninstall", fixed ? "Built in" : null, () -> {
             if (fixed) {
@@ -832,55 +906,98 @@ public class M3Home extends Activity {
     }
 
     private void startMove(Card card) {
-        moveOrder = M3Data.appPackages(this);
+        moveOrder = onForYou() ? M3Data.homeApps(this) : M3Data.appPackages(this);
         moving = card;
         // After the menu has closed and the window has its focus back, or focus lands elsewhere (the hero).
         main.postDelayed(() -> { if (moving != null) hold(moving); }, 120);
-        Toast.makeText(this, "Move with ◀ ▶, then press OK", Toast.LENGTH_SHORT).show();
+        int at = rows.indexOf(card.row);
+        boolean grid = appRow(at - 1) != null || appRow(at + 1) != null;
+        Toast.makeText(this, grid ? "Move with ◀ ▶ ▲ ▼, then press OK" : "Move with ◀ ▶, then press OK",
+                Toast.LENGTH_SHORT).show();
     }
 
     private void moveBy(int d) {
         Card c = moving;
         Row r = c.row;
+        Item it = c.item;
         if (r == null || r.items == null) return;
-        int i = r.items.indexOf(c.item), j = i + d;
+        int i = r.items.indexOf(it), j = i + d;
         if (i < 0 || j < 0 || j >= r.items.size() || r.items.get(j).action != null) return;
         Item other = r.items.get(j);
         java.util.Collections.swap(r.items, i, j);
-        int a = moveOrder.indexOf(c.item.subtitle), b = moveOrder.indexOf(other.subtitle);
-        if (a >= 0 && b >= 0) java.util.Collections.swap(moveOrder, a, b);
+        swapOrder(c.item, other);
         RecyclerView rv = (RecyclerView) c.getParent();
         if (rv == null || rv.getAdapter() == null) return;
         rv.getAdapter().notifyItemMoved(i, j);
         rv.scrollToPosition(j);
         rv.post(() -> {                               // the row may have re-used views: follow the app, not the view
             RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(j);
-            if (moving != null && vh != null && vh.itemView instanceof Card) {
+            if (moving != null && vh != null && vh.itemView instanceof Card && ((Card) vh.itemView).item == it) {
                 if (vh.itemView != moving) release(moving, false);
                 hold((Card) vh.itemView);
             }
         });
     }
 
+    private void swapOrder(Item x, Item y) {
+        int a = moveOrder.indexOf(x.subtitle), b = moveOrder.indexOf(y.subtitle);
+        if (a >= 0 && b >= 0) java.util.Collections.swap(moveOrder, a, b);
+    }
+
+    /** Row i if it holds apps (the Apps tab's grid is several rows), else null. */
+    private Row appRow(int i) {
+        Row r = i < 0 || i >= rows.size() ? null : rows.get(i);
+        return r != null && M3Data.isApp(r.kind) && r.items != null && !r.items.isEmpty() ? r : null;
+    }
+
+    /**
+     * Up/Down on the Apps tab: the app trades places with the one above or below, so nothing else shifts. A shorter
+     * last row takes it at its end. The two cards stay where they are and show each other's app.
+     */
+    private void moveRow(int d) {
+        Card from = moving;
+        int at = rows.indexOf(from.row);
+        Row to = at < 0 ? null : appRow(at + d);
+        if (to == null) return;
+        int i = from.row.items.indexOf(from.item), j = Math.min(i, to.items.size() - 1);
+        if (i < 0 || to.items.get(j).action != null) return;
+        RecyclerView.ViewHolder rowHolder = rowsRv.findViewHolderForAdapterPosition(at + d);
+        if (!(rowHolder instanceof RowsAdapter.Holder)) return;       // still being laid out: the next press gets it
+        RecyclerView.ViewHolder vh = ((RowsAdapter.Holder) rowHolder).cards.findViewHolderForAdapterPosition(j);
+        if (vh == null || !(vh.itemView instanceof Card)) return;
+        Card target = (Card) vh.itemView;
+        Item mine = from.item, other = to.items.get(j);
+        from.row.items.set(i, other);
+        to.items.set(j, mine);
+        swapOrder(mine, other);
+        from.bind(other, from.row);
+        target.bind(mine, to);
+        hold(target);                                 // takes the focus, which also scrolls its row into place
+        release(from, false);
+    }
+
     /** The card being moved: focused, lifted, with a tertiary ring. */
     private void hold(Card c) {
         moving = c;
         c.requestFocus();
-        c.setClipToOutline(false);                    // app cards clip to their shape, which would hide the ring
         c.ring.set(true, M3Style.tertiary, u(4));
-        M3Style.springScale(c, 1.12f);
+        M3Style.springScale(c, c.focusScale());
     }
 
     private void release(Card c, boolean focused) {
-        c.setClipToOutline(true);
         c.paint(focused);
-        M3Style.springScale(c, focused ? 1.07f : 1f);
+        M3Style.springScale(c, focused ? c.focusScale() : 1f);
     }
 
     private void endMove() {
         Card c = moving;
         moving = null;
-        M3Data.setAppOrder(this, moveOrder);
+        if (onForYou()) {
+            M3Data.setHomeApps(this, moveOrder);
+        } else {
+            M3Data.setHomeApps(this, M3Data.homeApps(this));   // For you keeps its row: only the Apps tab was arranged
+            M3Data.setAppOrder(this, moveOrder);
+        }
         release(c, c.isFocused());
     }
 
@@ -1024,6 +1141,7 @@ public class M3Home extends Activity {
         heroMeta.setTextColor(M3Style.onSurfaceVar);
         heroDesc.setTextColor(M3Style.onSurfaceVar);
         clock.setTextColor(M3Style.onSurface);
+        paintWeather();
         View f = getCurrentFocus();
         if (f instanceof Card) ((Card) f).paint(true);
     }
@@ -1044,15 +1162,21 @@ public class M3Home extends Activity {
                 continueRow.items = null;
                 heroPage = 0;
                 loadContinue(gen, false);
-                add(gen, "Your apps", M3Data.APP, () -> {
-                    List<Item> all = M3Data.apps(this);
-                    List<Item> l = new ArrayList<>(all.subList(0, Math.min(9, all.size())));
+                add(gen, "Your apps", M3Data.appKind(this), () -> {
+                    List<Item> all = M3Data.apps(this), l = new ArrayList<>();
+                    for (String pkg : M3Data.homeApps(this))
+                        for (Item it : all) if (pkg.equals(it.subtitle)) { l.add(it); break; }
                     Item more = new Item();
                     more.title = "All apps";
                     more.meta = all.size() + " apps";
                     more.description = "Every app on this TV.";
                     more.action = "apps";
                     l.add(more);
+                    Item choose = new Item();
+                    choose.title = "Choose apps";
+                    choose.description = "Pick the apps in this row.";
+                    choose.action = "home_apps";
+                    l.add(choose);
                     return l;
                 });
                 if (xp) {                             // each can be hidden in Launcher settings
@@ -1104,12 +1228,14 @@ public class M3Home extends Activity {
                 break;
             }
             default:
-                addMany(gen, "Apps", M3Data.APP, () -> {
+                int kind = M3Data.appKind(this), across = kind == M3Data.CIRCLE ? 8 : 6;
+                addMany(gen, "Apps", kind, () -> {
                     List<Item> all = M3Data.apps(this);
                     List<Row> out = new ArrayList<>();
-                    for (int i = 0; i < all.size(); i += 6) {
-                        Row r = new Row(i == 0 ? "All apps" : "", M3Data.APP);
-                        r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + 6)));
+                    for (int i = 0; i < all.size(); i += across) {
+                        Row r = new Row(i == 0 ? "All apps" : "", kind);
+                        if (i == 0) r.note = "Hold OK on an app to move it or add it to For you";
+                        r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + across)));
                         out.add(r);
                     }
                     return out;
@@ -1312,7 +1438,7 @@ public class M3Home extends Activity {
         lastQuery = q;
         int gen = beginRows();
         if (q.length() >= 2) {
-            add(gen, "Apps", M3Data.APP, () -> M3Data.searchApps(this, q));
+            add(gen, "Apps", M3Data.appKind(this), () -> M3Data.searchApps(this, q));
             add(gen, "Movies", M3Data.TITLE, () -> M3Data.search(this, "movie", q));
             add(gen, "Shows", M3Data.TITLE, () -> M3Data.search(this, "series", q));
         }
@@ -1402,7 +1528,7 @@ public class M3Home extends Activity {
         // On For you the hero belongs to Continue watching, unless Nuvio has nothing in it.
         if (tab == 0 && genre == null && (continueRow.items == null || !continueRow.items.isEmpty())) return;
         for (Row r : rows)
-            if (r.items != null && !r.items.isEmpty() && r.kind != M3Data.APP) { setHero(r.items.get(0), r); return; }
+            if (r.items != null && !r.items.isEmpty() && !M3Data.isApp(r.kind)) { setHero(r.items.get(0), r); return; }
     }
 
     private void refreshContinueWatching() {
@@ -1659,7 +1785,7 @@ public class M3Home extends Activity {
 
     private void pageHero(int d) {
         Row r = pinnedHero() ? continueRow : heroRow;
-        if (r == null || r.items == null || r.kind == M3Data.APP || r.items.size() < 2) return;
+        if (r == null || r.items == null || M3Data.isApp(r.kind) || r.items.size() < 2) return;
         int n = r.items.size();
         int at = r == continueRow ? heroPage : Math.max(0, r.items.indexOf(heroItem));
         at = ((at + d) % n + n) % n;
@@ -1751,7 +1877,7 @@ public class M3Home extends Activity {
         if (heroButtons.getVisibility() != View.VISIBLE) setHeroButtons(it);   // else it changes with the title
         heroRow = row;                                // paging works from the new title at once
         String url = it.backdrop != null ? it.backdrop : it.wide;
-        if (row != null && row.kind == M3Data.APP) url = null;     // apps keep the current backdrop
+        if (row != null && M3Data.isApp(row.kind)) url = null;     // apps keep the current backdrop
         else { backdropUrl = url; backdropSeeds = !focusPick; }
         main.removeCallbacks(heroTextTimeout);
         if (url == null || url.equals(composedUrl) || !heroShown) {
@@ -1763,7 +1889,7 @@ public class M3Home extends Activity {
             heroTextUrl = url;
             main.postDelayed(heroTextTimeout, TEXT_WAIT_MS);
         }
-        if (url != null || row == null || row.kind != M3Data.APP) {
+        if (url != null || row == null || !M3Data.isApp(row.kind)) {
             main.removeCallbacks(heroBackdrop);
             main.postDelayed(heroBackdrop, 280);   // wait for focus to settle before fetching a big picture
         }
@@ -1930,7 +2056,7 @@ public class M3Home extends Activity {
      */
     private void prefetchNeighbours(int aw) {
         Row r = pinnedHero() ? continueRow : heroRow;
-        if (r == null || r.items == null || r.kind == M3Data.APP || r.items.size() < 2) return;
+        if (r == null || r.items == null || M3Data.isApp(r.kind) || r.items.size() < 2) return;
         int n = r.items.size(), at = r.items.indexOf(heroItem);
         if (at < 0) return;
         for (int d : new int[]{1, -1}) {
@@ -2097,6 +2223,10 @@ public class M3Home extends Activity {
 
     /** OK on a card or Play: in-launcher actions first, else the item's intent. */
     private void open(Item it, Intent i) {
+        if ("home_apps".equals(it.action)) {
+            launch(new Intent(this, M3Settings.class).putExtra(M3Settings.EXTRA_HOME_APPS, true));
+            return;
+        }
         if ("apps".equals(it.action)) { selectTab(APPS_TAB, true); tabViews.get(APPS_TAB).requestFocus(); return; }
         if ("genre".equals(it.action)) { openGenre(it); return; }
         if (i != null) launch(i);
@@ -2309,8 +2439,8 @@ public class M3Home extends Activity {
         M3Style.ShapeImage shape;
         private M3Style.PolarShape allShape;
         private Drawable allIcon;
-        private android.graphics.drawable.LayerDrawable allCookie;
         final FrameLayout picture;
+        private FrameLayout box;
         final ImageView appImage;
         final TextView title, meta, appLabel, badge;
         final WaveProgress wave;
@@ -2334,7 +2464,7 @@ public class M3Home extends Activity {
             int[] s = cardSize(kind);
             outline = new M3Style.RoundOutline(radius);
             // Shapes the focus shadow; genre shapes cast none (a box shadow would show behind the lobes).
-            setOutlineProvider(kind == M3Data.GENRE ? null : outline);
+            setOutlineProvider(kind == M3Data.GENRE || kind == M3Data.CIRCLE ? null : outline);
 
             photo = new M3Style.RoundImage(radius, false);
             photo.squareBottom = land;
@@ -2388,9 +2518,24 @@ public class M3Home extends Activity {
                 LayoutParams tp = new LayoutParams(-1, -2);
                 tp.topMargin = u(7);
                 addView(title, tp);
+            } else if (kind == M3Data.CIRCLE) {        // an app: its icon in a circle, its name under it
+                setGravity(Gravity.CENTER_HORIZONTAL);
+                tile.setCornerRadius(u(36));
+                picture.setBackground(tile);
+                picture.addView(appImage, new FrameLayout.LayoutParams(-1, -1));
+                addView(picture, new LayoutParams(u(72), u(72)));
+                title.setTextSize(TypedValue.COMPLEX_UNIT_PX, u(9.5f));
+                title.setGravity(Gravity.CENTER);
+                title.setMaxLines(1);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                LayoutParams tp = new LayoutParams(-1, -2);
+                tp.topMargin = u(8);
+                addView(title, tp);
             } else {                                   // APP and FEATURE: a banner, clipped to the tile
-                setClipToOutline(true);
-                FrameLayout box = new FrameLayout(c);
+                // The box is clipped, not the card: the card's focus ring is drawn outside it.
+                box = new FrameLayout(c);
+                box.setOutlineProvider(outline);
+                box.setClipToOutline(true);
                 setBackground(tile);                  // dropped in bind() when a banner covers it
                 tile.setCornerRadius(radius);
                 addView(box, new LayoutParams(-1, -1));
@@ -2401,11 +2546,12 @@ public class M3Home extends Activity {
                 appLabel.setEllipsize(TextUtils.TruncateAt.END);
                 box.addView(appLabel, lp);
             }
-            ring.radius = radius;
-            if (kind != M3Data.GENRE) setForeground(ring);
+            ring.radius = kind == M3Data.CIRCLE ? u(36) : radius;
+            if (kind == M3Data.CIRCLE) picture.setForeground(ring);
+            else if (kind != M3Data.GENRE) setForeground(ring);
 
             setOnFocusChangeListener((v, has) -> {
-                M3Style.springScale(this, has ? (kind == M3Data.GENRE ? 1.12f : 1.07f) : 1f);
+                M3Style.springScale(this, has ? focusScale() : 1f);
                 setTranslationZ(has ? u(8) : 0);
                 paint(has);
                 if (kind == M3Data.GENRE) {
@@ -2415,7 +2561,7 @@ public class M3Home extends Activity {
                         float t = (float) a.getAnimatedValue();
                         shape.set(a0 + (a1 - a0) * t, r0 + (r1 - r0) * t);
                     });
-                } else {
+                } else if (!M3Data.isApp(kind)) {      // apps keep their shape: the ring and the size show the focus
                     float from = r, to = has ? radius * .55f : radius;
                     anim = morph(anim, from, to, a -> {
                         r = (float) a.getAnimatedValue();
@@ -2425,16 +2571,19 @@ public class M3Home extends Activity {
                         ring.invalidateSelf();
                         photo.setRadius(r);
                         invalidateOutline();
+                        if (box != null) box.invalidateOutline();
                     });
                 }
             });
             setOnClickListener(v -> { if (item != null) open(item, item.intent); });
-            if (kind == M3Data.APP) setOnLongClickListener(v -> {
+            if (M3Data.isApp(kind)) setOnLongClickListener(v -> {
                 if (item == null || item.action != null || item.subtitle == null || moving != null) return false;
                 showAppMenu(this);
                 return true;
             });
         }
+
+        float focusScale() { return kind == M3Data.GENRE ? 1.12f : M3Data.isApp(kind) ? 1.1f : 1.07f; }
 
         private void tileRadius(float r) {
             // Rounded bottom, square top: a rounded rect plus a plain rect, not a path (paths are slow on the TV's GPU).
@@ -2450,15 +2599,15 @@ public class M3Home extends Activity {
         /** Colours for the current scheme and focus state. */
         void paint(boolean focused) {
             ring.set(focused, M3Style.primary, u(2.5f));
-            boolean all = item != null && "apps".equals(item.action);
-            int tc = kind == M3Data.FEATURE || all ? M3Style.primaryContainer : kind == M3Data.APP ? M3Style.surfaceHighest : M3Style.surfaceHigh;
+            boolean all = item != null && item.action != null;
+            int tc = kind == M3Data.FEATURE || all ? M3Style.primaryContainer : M3Data.isApp(kind) ? M3Style.surfaceHighest : M3Style.surfaceHigh;
             if (allShape != null) {
                 allShape.setColor(M3Style.primary);
                 allIcon.setTint(M3Style.onPrimary);
             }
             tile.setColor(tc);
             strip.setFill(tc);
-            title.setTextColor(focused && kind == M3Data.GENRE ? M3Style.primary : M3Style.onSurface);
+            title.setTextColor(focused && (kind == M3Data.GENRE || kind == M3Data.CIRCLE) ? M3Style.primary : M3Style.onSurface);
             meta.setTextColor(M3Style.onSurfaceVar);
             badge.setBackground(M3Style.round(M3Style.primary, 99));
             badge.setTextColor(M3Style.onPrimary);
@@ -2521,6 +2670,10 @@ public class M3Home extends Activity {
                 shape = fresh;
                 int size = getLayoutParams().width;
                 loadPicture(it.wide, size, size, b -> { if (shape == fresh) fresh.setBitmap(b); });
+            } else if (kind == M3Data.CIRCLE) {
+                appImage.setImageDrawable(it.icon != null ? it.icon : cookie(it, 44));
+                appImage.setImageTintList(null);
+                appImage.setScaleType(it.icon != null ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER);
             } else {
                 setBackground(it.icon != null && it.banner && kind == M3Data.APP ? null : tile);
                 if (it.icon != null) {
@@ -2532,16 +2685,8 @@ public class M3Home extends Activity {
                     appImage.setPadding(p, banner ? 0 : u(6), p, banner ? 0 : u(kind == M3Data.FEATURE ? 50 : 22));
                     appLabel.setText(banner ? null : it.title);     // a banner already names the app
                     appLabel.setGravity(Gravity.START);
-                } else {                               // "All apps": a cookie with the grid, on the tonal tile
-                    if (allShape == null) {
-                        allShape = new M3Style.PolarShape(M3Style.primary, 9, .07f);
-                        allIcon = icon(R.drawable.m3_ic_apps).mutate();
-                        allCookie = new android.graphics.drawable.LayerDrawable(new Drawable[]{allShape,
-                                new android.graphics.drawable.InsetDrawable(allIcon, u(7))});
-                        allCookie.setLayerSize(0, u(32), u(32));
-                        allCookie.setLayerSize(1, u(32), u(32));
-                    }
-                    appImage.setImageDrawable(allCookie);
+                } else {                               // "All apps" and "Choose apps": a cookie on the tonal tile
+                    appImage.setImageDrawable(cookie(it, 32));
                     appImage.setImageTintList(null);
                     appImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     appImage.setPadding(0, u(9), 0, u(29));
@@ -2557,6 +2702,18 @@ public class M3Home extends Activity {
                 }
                 appLabel.setVisibility(appLabel.getText().length() == 0 ? GONE : VISIBLE);
             }
+        }
+
+        /** The cookie with a sign in it, for the two tiles that aren't apps. */
+        private Drawable cookie(Item it, int size) {
+            allShape = new M3Style.PolarShape(M3Style.primary, 9, .07f);
+            allIcon = icon("apps".equals(it.action) ? R.drawable.m3_ic_apps : R.drawable.m3_ic_add);
+            allIcon.setTint(M3Style.onPrimary);
+            android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{
+                    allShape, new android.graphics.drawable.InsetDrawable(allIcon, u(size * .22f))});
+            l.setLayerSize(0, u(size), u(size));
+            l.setLayerSize(1, u(size), u(size));
+            return l;
         }
 
         private void loadPicture(String src, int w, int h, java.util.function.Consumer<Bitmap> to) {
@@ -2694,6 +2851,7 @@ public class M3Home extends Activity {
             case M3Data.TITLE: return new int[]{u(184), u(184 * 9 / 16f)};
             case M3Data.APP: return new int[]{u(124), u(70)};
             case M3Data.GENRE: return new int[]{u(84), u(84 + 20)};
+            case M3Data.CIRCLE: return new int[]{u(84), u(72 + 24)};
             case M3Data.FEATURE: return new int[]{u(300), u(169)};
             default: return new int[]{u(156), u(124)};
         }
@@ -2712,7 +2870,7 @@ public class M3Home extends Activity {
             Card c = new Card(parent.getContext(), kind);
             int[] s = cardSize(kind);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(s[0], s[1]);
-            lp.rightMargin = u(kind == M3Data.GENRE ? 16 : 14);
+            lp.rightMargin = u(kind == M3Data.GENRE || kind == M3Data.CIRCLE ? 16 : 14);
             c.setLayoutParams(lp);
             return new RecyclerView.ViewHolder(c) {};
         }
