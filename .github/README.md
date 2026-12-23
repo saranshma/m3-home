@@ -33,7 +33,7 @@ provide and opens them.
 |---|---|
 | ![The Movies tab, in colours taken from the artwork](../docs/m3-home/screenshots/movies.jpg)<br>Movies, in colours taken from the artwork | ![The menu that opens when you hold OK, with Details and Trailer](../docs/m3-home/screenshots/hold-ok-menu.jpg)<br>Hold OK for Details and Trailer |
 | ![The Genres row above rows of movies](../docs/m3-home/screenshots/genres.jpg)<br>Browse by genre | ![The Sci-Fi page, with its own rows](../docs/m3-home/screenshots/genre-page.jpg)<br>A genre's own page |
-| ![Launcher settings, with switches for the look of Home](../docs/m3-home/screenshots/launcher-settings.jpg)<br>Launcher settings | ![The setup wizard's Home button step, with options A and B](../docs/m3-home/screenshots/setup-home-button.jpg)<br>Choosing how the Home button works |
+| ![Launcher settings, with switches for the look of Home](../docs/m3-home/screenshots/launcher-settings.jpg)<br>Launcher settings | ![The setup wizard's Home button step, with options A and B](../docs/m3-home/screenshots/setup-home-button.jpg)<br>Choosing how the Home button works (an earlier version; the choices are now rows, as in Launcher settings) |
 
 Movie and show artwork belongs to its owners. It comes from the add-on connected when the screenshots were taken, and
 isn't part of M3 Home.
@@ -123,15 +123,20 @@ The APK is `app/build/outputs/apk/general/app-general.apk`.
 | `assembleGeneral` | Any TV. Starts with the setup wizard. This is the one in Releases. |
 | `assembleRelease` | One particular TV, set up over ADB. It has no first-run wizard and carries button codes for a TCL remote in `config.xml`. |
 
-The M3 Home code is in `launcher/app/src/main/java/com/gathin/tvhome/m3/`. Don't use `launcher/build-and-install.sh`
-for M3 Home: it still sets up the original launcher.
+The M3 Home code is in `launcher/app/src/main/java/com/gathin/tvhome/m3/`. To install over
+ADB, use `launcher/build-and-install.sh` (`build-and-install.ps1` on Windows): it installs M3 Home and makes it the Home
+screen, which switches off the TV's own launcher. The [AI prompt](../docs/m3-home/PROMPT.md) has the full command.
 
 Seven of the original project's Python tests fail here by design. They check that the launcher has no network access,
 that its original Home screen is the one in use, and one default setting. M3 Home changes all three.
 
 ## Tested on
 
-A TCL Google TV on Android 14. Other TVs may behave differently, mostly around the Home button.
+- A TCL Google TV on Android 14.
+- A realme 4K Google TV Stick on Google TV 14.
+
+Other TVs may behave differently, mostly around the Home button. The Windows install script hasn't been tried on a real
+TV. The [release notes](https://github.com/saranshma/m3-home/releases) say what else wasn't tested in each version.
 
 ## Credits and licence
 

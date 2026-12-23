@@ -102,6 +102,8 @@ Only for installing the APK yourself. If M3 Home already is the TV's Home, the w
 
 ![The Home button step, with option A, the helper, and option B, the real Home](screenshots/setup-home-button.jpg)
 
+This picture is from an earlier version. The two choices are now rows, one above the other.
+
 ### A. Home button helper
 
 The easiest way, with no Developer options.
