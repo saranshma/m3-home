@@ -37,7 +37,7 @@ import java.util.concurrent.Executors;
  */
 public class M3Settings extends Activity {
 
-    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4;
+    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5;
     /** Opens at the top left button's choices (holding OK on it). */
     static final String EXTRA_TOP_LEFT = "top_left";
 
@@ -50,6 +50,8 @@ public class M3Settings extends Activity {
     /** The main page's focused row, to return to from a sub-page. */
     private int mainFocus;
     private boolean busy;
+    /** Hears from Android's installer about an update. */
+    private android.content.BroadcastReceiver installing;
     private M3Rows rows;
 
     @Override
@@ -70,6 +72,7 @@ public class M3Settings extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         io.shutdownNow();
+        stopListening();
     }
 
     @Override
@@ -307,6 +310,11 @@ public class M3Settings extends Activity {
                 .putExtra(M3Setup.EXTRA_STEP, M3Setup.STEP_HOME)), null);
         row(R.drawable.m3_ic_play, "Run setup again", null, "The first-run setup: Nuvio, Live TV apps, Xperience and "
                 + "the Home button.", () -> startActivity(new Intent(this, M3Setup.class)), null);
+
+        section("About");
+        row(R.drawable.m3_ic_info, "Check for updates", "Version " + M3Update.installed(this), "Looks on GitHub for a "
+                + "newer M3 Home. It only looks when you press this.",
+                () -> { mainFocus = focusedIndex(); showUpdate("Checking…", null); checkUpdate(); }, null);
         focusRow(focus);
     }
 
@@ -358,7 +366,7 @@ public class M3Settings extends Activity {
         boolean on = M3Assistant.on(this);
         clear(ASSISTANT, "Google\nAssistant", "On: answers such as weather and time show on screen. This keeps Google's own "
                 + "launcher running, and its home may flash when you press Home.\n\n" + M3Assistant.memoryNote(this)
-                + "\n\nOff: Google's launcher is turned off. The Assistant still listens, but its answers don't show.");
+                + "\n\nOff: Google's launcher is turned off. The microphone button leaves Home, as answers wouldn't show.");
         status.setText(message);
         section("Answers");
         M3Switch sw = new M3Switch(this, on);
@@ -417,6 +425,86 @@ public class M3Settings extends Activity {
                 if (!isFinishing() && !isDestroyed()) showAssistant(message, offer);
             });
         });
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    /** release: a newer one that can be installed from here, or null. */
+    private void showUpdate(String message, M3Update.Release release) {
+        clear(UPDATE, "Updates", "You have M3 Home " + M3Update.installed(this) + ". Updates come from its releases on "
+                + "GitHub. Your settings stay.");
+        status.setText(message);
+        section("M3 Home");
+        if (release != null) row(R.drawable.m3_ic_open, "Install version " + release.version, null, "Downloads it, then "
+                + "Android asks you to confirm. The first time, it may ask you to allow M3 Home to install apps. If the "
+                + "Home button stops working afterwards, turn on “M3 Home button” in Accessibility.",
+                () -> installUpdate(release), null);
+        row(R.drawable.m3_ic_search, "Check again", null, null, () -> { status.setText("Checking…"); checkUpdate(); }, null);
+        focusRow(0);
+    }
+
+    private void checkUpdate() {
+        busy = true;
+        io.execute(() -> {
+            String said;
+            M3Update.Release found = null;
+            try {
+                M3Update.Release r = M3Update.latest();
+                if (!M3Update.newer(r.version, M3Update.installed(this))) {
+                    said = "You have the latest version.";
+                } else if (!getResources().getBoolean(R.bool.m3_setup_wizard)) {
+                    // A build made for one TV holds its remote's buttons; the public APK would replace them.
+                    said = "Version " + r.version + " is out. This copy was built for this TV's remote, so update it "
+                            + "from the computer you installed it with.";
+                } else if (r.url.isEmpty()) {
+                    said = "Version " + r.version + " is out, but it can't be downloaded from here.";
+                } else {
+                    said = "Version " + r.version + " is out.";
+                    found = r;
+                }
+            } catch (Exception e) {
+                said = "Couldn't reach GitHub. Check the TV's internet and try again.";
+            }
+            String message = said;
+            M3Update.Release release = found;
+            main.post(() -> updateSaid(message, release));
+        });
+    }
+
+    private void installUpdate(M3Update.Release release) {
+        busy = true;
+        status.setText("Downloading…");
+        io.execute(() -> {
+            try {
+                java.io.File apk = M3Update.download(this, release,
+                        p -> main.post(() -> status.setText("Downloading… " + p + "%")));
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) { apk.delete(); return; }
+                    status.setText("Opening Android's installer…");
+                    busy = false;
+                    stopListening();
+                    try {
+                        installing = M3Update.install(this, apk, m -> updateSaid(m, release));
+                    } catch (java.io.IOException | RuntimeException e) {
+                        updateSaid("Android couldn't install the update.", release);
+                    }
+                });
+            } catch (M3Update.Failed e) {
+                main.post(() -> updateSaid(e.getMessage(), release));
+            } catch (Exception e) {
+                main.post(() -> updateSaid("The download stopped. Try again.", release));
+            }
+        });
+    }
+
+    private void updateSaid(String message, M3Update.Release release) {
+        busy = false;
+        if (!isFinishing() && !isDestroyed()) showUpdate(message, release);
+    }
+
+    private void stopListening() {
+        if (installing != null) getApplicationContext().unregisterReceiver(installing);
+        installing = null;
     }
 
     // ------------------------------------------------------------------ Live TV apps

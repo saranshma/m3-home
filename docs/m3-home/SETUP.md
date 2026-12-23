@@ -153,10 +153,17 @@ doesn't read your notifications.
 | Hold OK at the top left | Choose what that button does: inputs, quick actions, an app, or hidden |
 | Hold OK on the gear | Run setup again |
 
+### Updates
+
+Launcher settings > About > **Check for updates** looks for a newer version on GitHub, downloads it and opens Android's
+installer. The first time, Android may ask you to allow M3 Home to install apps. M3 Home never checks by itself. If the
+Home button stops working after an update, turn the helper on again. A copy you built for your own remote only tells you
+that there is a new version; update it from the computer.
+
 ### Google Assistant's answers
 
 On Google TV, the page that shows the Assistant's answers (weather, time) is part of Google's own launcher. If that
-launcher is off, as after option B or an AI setup, the Assistant hears you but no answer shows. Turn it on under
+launcher is off, as after option B or an AI setup, no answer can show, so Home has no microphone button. Turn it on under
 Launcher settings > Voice > **Google Assistant**.
 
 - It turns Google's launcher back on, and the Home button helper sends Home to M3 Home. Google's home may flash for a
@@ -185,7 +192,7 @@ that.
 | Some rows are missing | They are empty, or the add-on changed less than an hour ago. See [which rows you get](#which-rows-you-get). |
 | No YouTube row | Open YouTube once, signed in to an account with subscriptions. |
 | Home opens the old screen | With A, turn the helper on again. With B, run the Home button step again. |
-| The Assistant hears you but shows no answer | Launcher settings > Voice > Google Assistant. See [Google Assistant's answers](#google-assistants-answers). |
+| No microphone button on Home, or the Assistant shows no answer | Launcher settings > Voice > Google Assistant. See [Google Assistant's answers](#google-assistants-answers). |
 | Turning pages feels slow | Launcher settings > Backdrop quality > Balanced. |
 
 For anything else, [open an issue](https://github.com/saranshma/m3-home/issues) with your TV model and Android version.

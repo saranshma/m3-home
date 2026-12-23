@@ -76,10 +76,10 @@ Clean up the TV, only if I say yes
 Finish
 - Tell me I can change the top left button any time: hold OK on it, or Launcher settings > Top left button.
 - On Google TV, tell me that weather, time and other Assistant answers show on screen only with Launcher settings >
-  Voice > Google Assistant on, what that costs (about 130 MB of memory, and Google's home may flash on Home), and that
-  the switch needs debugging on. If I want it, wait for me to switch it on before you turn debugging off. When you
-  update M3 Home later on a TV that has it on, pass `STOCK_LAUNCHER=none` (`-StockLauncher none`), or the script turns
-  Google's launcher off again.
+  Voice > Google Assistant on, that Home's microphone button is hidden while it is off, what that costs (about 130 MB
+  of memory, and Google's home may flash on Home), and that the switch needs debugging on. If I want it, wait for me
+  to switch it on before you turn debugging off. When you update M3 Home later on a TV that has it on, pass
+  `STOCK_LAUNCHER=none` (`-StockLauncher none`), or the script turns Google's launcher off again.
 - Ask me to try the real remote: Home, OK, holding OK, Back, one Live TV channel, and the Settings button, which should
   open a small menu at the top right with System settings and Launcher settings. If it opens something else, find the
   code the button sends and add it as `docs/REMOTE.md` or the comments in `config.xml` describe.

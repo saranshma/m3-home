@@ -94,6 +94,8 @@ public class M3Home extends Activity {
     private static float K = 2f;
     /** Launcher settings (M3Settings) as read when this screen was built; a change rebuilds it. */
     private int settingsRev;
+    /** The microphone is in the top bar; setup or the install script can change that too, so onResume looks again. */
+    private boolean micShown;
     private int advanceMs = 10_000;
     private boolean fixedAccent, nowEnabled = true;
     private FrameLayout content, heroCard;
@@ -265,7 +267,7 @@ public class M3Home extends Activity {
     protected void onResume() {
         super.onResume();
         inFront = true;
-        if (M3Data.settingsRev(this) != settingsRev) { recreate(); return; }   // back from Launcher settings
+        if (M3Data.settingsRev(this) != settingsRev || M3Assistant.showMic(this) != micShown) { recreate(); return; }   // back from Launcher settings
         // The general edition's first run: the setup wizard, once.
         if (getResources().getBoolean(R.bool.m3_setup_wizard) && !M3Data.setupDone(this)) {
             startActivity(new Intent(this, M3Setup.class));
@@ -516,7 +518,8 @@ public class M3Home extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
         cp.rightMargin = u(6);
         top.addView(clock, cp);
-        addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false));
+        micShown = M3Assistant.showMic(this);         // Launcher settings > Google Assistant
+        if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false));
         addTopButton(top, R.drawable.m3_ic_settings, this::showSettingsMenu);
         // The top bar's ends are walls, like a row's: Right from settings and Left from Inputs stay put.
         View gear = iconButtons.get(iconButtons.size() - 1);

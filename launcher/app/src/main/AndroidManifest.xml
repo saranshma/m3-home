@@ -32,6 +32,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- M3E fork: posters and the Xperience catalogs. Upstream has no network on purpose; this fork does. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- M3E fork: Launcher settings > Check for updates hands a new M3 Home to Android's installer, which asks first. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- YaOS (Yandex TV OS): HDMI, AV and the tuner all play in com.yandex.tv.live, whose activities require
          this permission (protection level normal, so it is granted at install). Ignored on other TVs. -->
     <uses-permission android:name="yandex.tv.permission.ACCESS_TV_SOURCE" />

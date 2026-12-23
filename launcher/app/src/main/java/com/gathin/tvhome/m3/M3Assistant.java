@@ -56,6 +56,11 @@ final class M3Assistant {
         }
     }
 
+    /** Home's microphone: hidden while the setting is off, as answers wouldn't show. TVs without the setting keep it. */
+    static boolean showMic(Context c) {
+        return !available(c) || on(c);
+    }
+
     static String memoryNote(Context c) {
         ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
         c.getSystemService(ActivityManager.class).getMemoryInfo(m);
