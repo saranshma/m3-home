@@ -25,13 +25,15 @@ movie or show and it opens there, with the sources you've set up yourself.
 - **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on, including the
   rows you added yourself.
 - **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV also gives a Recent channels row.
+- **Your apps** are the ones you choose, in your order, as wide banners or round icons.
 - **YouTube subscriptions** appear as a row of videos.
 - **Now Playing** shows what Spotify and other apps are playing, with play, pause and next.
+- **Weather** can show next to the clock, for a town you pick. It is off until you turn it on.
 - **Colours follow the artwork**, or stay on one you choose. A full-screen backdrop or a card, a pure black
   background, title logos and the rows on For you are all in Launcher settings.
 - **The top left button** opens the TV's inputs. On a stick or box, which has none, it gives quick actions: Sleep,
   Screensaver, Bluetooth and Wi-Fi. It can open an app you pick instead, or be hidden.
-- **Hold OK on an app** to move it, uninstall it, stop its background processes or open App info.
+- **Hold OK on an app** to move it, add it to For you or take it off, uninstall it, stop its background processes or open App info.
 
 M3 Home has no movies, shows or channels of its own, and it doesn't play video. It shows what your apps and add-on
 provide and opens them.
