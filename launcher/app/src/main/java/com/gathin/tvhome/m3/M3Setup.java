@@ -511,6 +511,7 @@ public class M3Setup extends Activity {
     private void useHelper() {
         String stock = stockHome();
         getSharedPreferences("m3", MODE_PRIVATE).edit().putString("stock_home_redirect", stock).apply();
+        com.gathin.tvhome.HomeKeyService.reload();    // already on: it takes the new launcher now
         homeResult = "The Home button helper sends Home here.";
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -574,7 +575,7 @@ public class M3Setup extends Activity {
         });
     }
 
-    private static String lastLine(String s) {
+    static String lastLine(String s) {
         String last = "";
         for (String l : s.split("\n")) if (!l.trim().isEmpty()) last = l.trim();
         return last;

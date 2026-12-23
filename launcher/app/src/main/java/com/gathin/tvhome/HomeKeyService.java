@@ -99,7 +99,7 @@ public class HomeKeyService extends AccessibilityService {
     /** disableSelf is how this service leaves for standby, not the user turning it off. */
     private boolean steppingOut;
     /** The bound helper, so the opt-in broadcast can arm it without waiting for a new connection. */
-    static HomeKeyService running;
+    static volatile HomeKeyService running;
     /** true: Restart row opens com.android.tv.settings About page instead of GLOBAL_ACTION_POWER_DIALOG (#4932). */
     static boolean powerMenuViaSettings;
 
@@ -195,22 +195,27 @@ public class HomeKeyService extends AccessibilityService {
         GuardKeep.stepOut(this);
     }
 
-    private void loadConfig() {
-        // Keycodes and the panel choice can also come from a theme; theme.sh restarts this service.
-        Config config = Config.load(this);
-        // restore_key_services: note that this helper runs, so Home can put it back after a force stop. Here, not
-        // in onServiceConnected: the note is in credential-protected storage too, readable only after the unlock.
-        repairRecord = config.restoreKeyServices;
-        if (repairRecord) ServiceRepair.connected(this, getClass());
-        settingsKeycodes = config.settingsKeycodes;
-        consumeVolumeKeys = config.consumeVolumeKeys;
-        appKeys = RemoteKeys.parseAppKeys(config.appKeys);
-        appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
-        RemoteKeys.applyKeyFilter(this, config.keyFilter);
-        homeLongPressHome = config.homeLongPressHome;
-        frontAppKeys = RemoteKeys.parseFrontAppKeys(config.appKeys);
-        frontAppScancodes = RemoteKeys.parseFrontAppScancodes(config.appKeys);
-        boolean watchFront = !frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty();
+    /** M3 fork: the helper is bound, asked from Launcher settings' own thread. */
+    public static boolean isRunning() {
+        return running != null;
+    }
+
+    /** M3 fork: Launcher settings or setup changed which launcher Home is taken from. Only that part of the config is
+     *  read again, without a new connection. Main thread. */
+    public static void reload() {
+        HomeKeyService service = running;
+        if (service == null || !service.getSystemService(UserManager.class).isUserUnlocked()) return;
+        Config config = Config.load(service);
+        service.readStockHome(config);
+        AccessibilityServiceInfo info = service.getServiceInfo();
+        if (info == null || service.stockHome.isEmpty()) return;
+        info.eventTypes |= AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        if (config.keyFilter) info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;   // as in loadConfig
+        service.setServiceInfo(info);
+    }
+
+    /** stock_home_redirect: the launcher Home is taken from, and its home screens. */
+    private void readStockHome(Config config) {
         stockHome.clear();
         stockHomePackage = config.stockHomeRedirect;
         if (!config.stockHomeRedirect.isEmpty()) {
@@ -233,6 +238,25 @@ public class HomeKeyService extends AccessibilityService {
                     config.stockHomeRedirect);
             if (!bootHome.isEmpty()) stockHome.add(bootHome);
         }
+    }
+
+    private void loadConfig() {
+        // Keycodes and the panel choice can also come from a theme; theme.sh restarts this service.
+        Config config = Config.load(this);
+        // restore_key_services: note that this helper runs, so Home can put it back after a force stop. Here, not
+        // in onServiceConnected: the note is in credential-protected storage too, readable only after the unlock.
+        repairRecord = config.restoreKeyServices;
+        if (repairRecord) ServiceRepair.connected(this, getClass());
+        settingsKeycodes = config.settingsKeycodes;
+        consumeVolumeKeys = config.consumeVolumeKeys;
+        appKeys = RemoteKeys.parseAppKeys(config.appKeys);
+        appScancodes = RemoteKeys.parseAppScancodes(config.appKeys);
+        RemoteKeys.applyKeyFilter(this, config.keyFilter);
+        homeLongPressHome = config.homeLongPressHome;
+        frontAppKeys = RemoteKeys.parseFrontAppKeys(config.appKeys);
+        frontAppScancodes = RemoteKeys.parseFrontAppScancodes(config.appKeys);
+        boolean watchFront = !frontAppKeys.isEmpty() || !frontAppScancodes.isEmpty();
+        readStockHome(config);
         // power_on_home, off by default. Not with boot_to_live_tv, or with Live TV picked as the Open on start app:
         // those open Live TV on purpose at boot.
         String openOnStart = config.openOnStartChoice

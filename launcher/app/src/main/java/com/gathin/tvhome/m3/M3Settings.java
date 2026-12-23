@@ -37,7 +37,7 @@ import java.util.concurrent.Executors;
  */
 public class M3Settings extends Activity {
 
-    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3;
+    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4;
     /** Opens at the top left button's choices (holding OK on it). */
     static final String EXTRA_TOP_LEFT = "top_left";
 
@@ -287,6 +287,13 @@ public class M3Settings extends Activity {
                     if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 }, null);
 
+        if (M3Assistant.available(this)) {
+            section("Voice");
+            row(R.drawable.m3_ic_mic, "Google Assistant", M3Assistant.on(this) ? "On" : "Off", "Shows the Assistant's "
+                    + "answers on screen, such as weather and time. It needs Google's own launcher in the background.",
+                    () -> { mainFocus = focusedIndex(); showAssistant(null, false); }, null);
+        }
+
         section("Apps");
         row(R.drawable.m3_ic_move, "Reset app order", null, "Puts Your apps back in the default order. To move one "
                 + "app, long-press it on Home and choose Move.", () -> {
@@ -342,6 +349,74 @@ public class M3Settings extends Activity {
             M3Data.setOpt(this, "top_left", what);
             showMain(mainFocus);
         }, null);
+    }
+
+    // ------------------------------------------------------------------ Google Assistant
+
+    /** debugging: offer to turn USB debugging off, once a switch here has used it. */
+    private void showAssistant(String message, boolean debugging) {
+        boolean on = M3Assistant.on(this);
+        clear(ASSISTANT, "Google\nAssistant", "On: answers such as weather and time show on screen. This keeps Google's own "
+                + "launcher running, and its home may flash when you press Home.\n\n" + M3Assistant.memoryNote(this)
+                + "\n\nOff: Google's launcher is turned off. The Assistant still listens, but its answers don't show.");
+        status.setText(message);
+        section("Answers");
+        M3Switch sw = new M3Switch(this, on);
+        row(R.drawable.m3_ic_mic, "Show answers on screen", null, sw, null, () -> switchAssistant(!on), null);
+        if (debugging && android.provider.Settings.Global.getInt(getContentResolver(),
+                android.provider.Settings.Global.ADB_ENABLED, 0) == 1)
+            row(R.drawable.m3_ic_settings, "Turn USB debugging off", null, "The switch is done with it. Leaving debugging "
+                    + "on lets anything on your network ask to control the TV.", this::debuggingOff, null);
+        focusRow(0);
+    }
+
+    private void switchAssistant(boolean on) {
+        overAdb(adb -> {
+            if (on) M3Assistant.turnOn(this, adb); else M3Assistant.turnOff(this, adb);
+            return on ? "On. Press the microphone and ask for the weather." : "Off. Google's launcher is turned off.";
+        }, true);
+    }
+
+    private void debuggingOff() {
+        overAdb(adb -> {
+            adb.shell("settings put global adb_wifi_enabled 0");
+            try { adb.shell("settings put global adb_enabled 0"); } catch (java.io.IOException closes) { /* expected */ }
+            return "USB debugging is off.";
+        }, false);
+    }
+
+    private interface AdbWork { String run(LocalAdb adb) throws Exception; }
+
+    /** Runs work over the TV's own debugging, off the main thread, then shows the page again with what came of it. */
+    private void overAdb(AdbWork work, boolean offerDebuggingOff) {
+        busy = true;
+        status.setText("Connecting to this TV…");
+        io.execute(() -> {
+            String said;
+            boolean connected = false;
+            try (LocalAdb adb = new LocalAdb()) {
+                adb.connect(this, 5555, () -> main.post(() -> status.setText(
+                        "On the TV: choose Allow (tick “Always allow from this computer”).")));
+                connected = true;
+                main.post(() -> status.setText("Working…"));
+                said = work.run(adb);
+            } catch (M3Assistant.Refused e) {
+                said = e.getMessage();
+            } catch (LocalAdb.TlsOnly e) {
+                said = "This TV only offers Wireless debugging with a pairing code, which M3 Home can't use.";
+            } catch (java.net.ConnectException e) {
+                said = "This needs USB debugging. Turn on Developer options (Settings › System › About › press Build "
+                        + "seven times), then USB debugging, and try again.";
+            } catch (Exception e) {
+                said = "That didn't work: debugging wasn't allowed, or the TV stopped answering. Try again.";
+            }
+            String message = said;
+            boolean offer = connected && offerDebuggingOff;
+            main.post(() -> {
+                busy = false;
+                if (!isFinishing() && !isDestroyed()) showAssistant(message, offer);
+            });
+        });
     }
 
     // ------------------------------------------------------------------ Live TV apps

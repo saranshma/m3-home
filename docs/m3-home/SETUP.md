@@ -153,6 +153,18 @@ doesn't read your notifications.
 | Hold OK at the top left | Choose what that button does: inputs, quick actions, an app, or hidden |
 | Hold OK on the gear | Run setup again |
 
+### Google Assistant's answers
+
+On Google TV, the page that shows the Assistant's answers (weather, time) is part of Google's own launcher. If that
+launcher is off, as after option B or an AI setup, the Assistant hears you but no answer shows. Turn it on under
+Launcher settings > Voice > **Google Assistant**.
+
+- It turns Google's launcher back on, and the Home button helper sends Home to M3 Home. Google's home may flash for a
+  moment when you press Home or start the TV.
+- Google's launcher uses about 130 MB of memory in the background (measured on a 2 GB stick). Android can clear it when
+  an app needs the room. With 2 to 2.5 GB, apps may reload more often; with more memory it hardly matters.
+- The switch needs USB debugging on, as option B does, and offers to turn it off afterwards.
+
 The first time you pick Bluetooth, Google TV may ask to let M3 Home find nearby devices. Its pairing page opens only for
 apps allowed to. Choose **Don't allow** and the TV's Settings open instead.
 
@@ -173,6 +185,7 @@ that.
 | Some rows are missing | They are empty, or the add-on changed less than an hour ago. See [which rows you get](#which-rows-you-get). |
 | No YouTube row | Open YouTube once, signed in to an account with subscriptions. |
 | Home opens the old screen | With A, turn the helper on again. With B, run the Home button step again. |
+| The Assistant hears you but shows no answer | Launcher settings > Voice > Google Assistant. See [Google Assistant's answers](#google-assistants-answers). |
 | Turning pages feels slow | Launcher settings > Backdrop quality > Balanced. |
 
 For anything else, [open an issue](https://github.com/saranshma/m3-home/issues) with your TV model and Android version.
