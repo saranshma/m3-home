@@ -78,6 +78,8 @@ main > .demo { margin-top: 48px; }
 dt { font-weight: 720; font-stretch: 108%; font-size: 1.125rem; }
 dd { color: var(--soft); margin-top: 2px; }
 
+.story { display: grid; gap: 22px; font-size: 1.25rem; line-height: 1.5; max-width: 60ch; }
+
 .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 36px; }
 .way { background: var(--box); padding: clamp(24px, 3vw, 40px); border-radius: 36px 8px 8px 36px; min-width: 0; }
 .way + .way { border-radius: 8px 36px 36px 8px; }
