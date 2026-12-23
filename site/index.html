@@ -60,6 +60,15 @@
     </div>
   </section>
 
+  <section id="why" class="split why">
+    <h2>Why I made it</h2>
+    <div class="story">
+      <p>Material 3 Expressive excited me. It’s an ambitious design, and I was disappointed that Google never brought it to the TV home screen. This is how I think Google’s own home should look by now.</p>
+      <p>I also didn’t want another Apple TV lookalike. Suggestions on a TV are a good idea. The frustrating part is picking one, then finding it isn’t available or needs a subscription I don’t have.</p>
+      <p>So everything here is backed by Nuvio. Pick a movie or show and it opens there, with the sources you’ve set up yourself.</p>
+    </div>
+  </section>
+
   <section id="features" class="split">
     <div class="side">
       <h2>What’s on Home</h2>
@@ -91,9 +100,10 @@
       </div>
       <div class="way">
         <h3>With an AI assistant, from a computer</h3>
+        <p>This way can also debloat your TV, as cleanyourtv does. The assistant lists the preinstalled apps you could switch off, and you choose. They’re disabled, not uninstalled, so you can bring them back.</p>
         <p>Turn on USB debugging on the TV, then paste this into Claude Code or a similar assistant.</p>
         <pre id="prompt" tabindex="0" aria-label="Prompt to copy">Install M3 Home on my Android TV. My TV is: &lt;MODEL NAME HERE&gt;.
-Clone https://github.com/saranshma/m3-home, read docs/m3-home/PROMPT.md and follow the prompt in it, one step at a time on the real TV. Make M3 Home the Home screen. Ask me before you switch off any other app.
+Clone https://github.com/saranshma/m3-home, read docs/m3-home/PROMPT.md and follow the prompt in it, one step at a time on the real TV. Make M3 Home the Home screen. Then show me which preinstalled apps I could switch off, and ask me before you switch off any.
 Never ask me for my Xperience link: I'll enter it on the TV myself.</pre>
         <button class="btn tonal" id="copy" type="button">Copy the prompt</button>
         <span id="copied" role="status"></span>

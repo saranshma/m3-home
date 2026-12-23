@@ -9,6 +9,15 @@ A Material 3 Expressive home screen for Android TV and Google TV. It is a fork o
 
 ![The Shows tab, with a show's artwork filling the top of the screen and rows of shows below](../docs/m3-home/screenshots/shows.jpg)
 
+## Why I made it
+
+Material 3 Expressive excited me. It's an ambitious design, and I was disappointed that Google never brought it to the
+TV home screen. This is how I think Google's own home should look by now.
+
+I also didn't want another Apple TV lookalike. Suggestions on a TV are a good idea. The frustrating part is picking one,
+then finding it isn't available or needs a subscription I don't have. So everything here is backed by Nuvio: pick a
+movie or show and it opens there, with the sources you've set up yourself.
+
 ## What it does
 
 - **Continue watching** from [Nuvio](https://nuvio.tv) (the Google Play version, the GitHub version or a fork) fills the top of the screen, with each title's own artwork
@@ -44,7 +53,7 @@ You need Android 8 or newer. Samsung, LG, Roku and Fire TV aren't supported. The
 
 - [On the TV](#on-the-tv), with the remote. No computer needed.
 - [With an AI assistant](#with-an-ai-assistant), such as Claude Code, on a computer. It installs M3 Home, makes it the
-  Home screen by itself, and can also switch off apps you don't use.
+  Home screen by itself, and can also debloat the TV, as cleanyourtv does.
 
 ### On the TV
 
@@ -80,13 +89,18 @@ Any coding assistant that can run commands on your computer will do, such as Cla
    ```text
    Install M3 Home on my Android TV. My TV is: <MODEL NAME HERE>.
    Clone https://github.com/saranshma/m3-home, read docs/m3-home/PROMPT.md and follow the prompt in it,
-   one step at a time on the real TV. Make M3 Home the Home screen. Ask me before you switch off any other app.
+   one step at a time on the real TV. Make M3 Home the Home screen. Then show me which preinstalled apps I could
+   switch off, and ask me before you switch off any.
    Never ask me for my Xperience link: I'll enter it on the TV myself.
    ```
 
 5. Press **Allow** when the TV asks about debugging. The assistant installs M3 Home and makes it the Home screen, so
    there is no Home button step to do. Answer the wizard's three questions on the TV: Nuvio, Live TV apps and
    Xperience. The assistant turns debugging off at the end.
+
+**Debloating is optional.** The repo includes cleanyourtv's lists for 552 TV models. The assistant uses the one for your
+model as a starting point, shows you what it suggests switching off and what each app does, and you choose. Apps are
+disabled, never uninstalled, and `tools/restore.sh` turns them back on.
 
 If your assistant can't clone the repo, open [the full prompt](../docs/m3-home/PROMPT.md) and paste that instead.
 
