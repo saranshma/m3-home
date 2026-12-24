@@ -24,7 +24,8 @@ movie or show and it opens there, with the sources you've set up yourself.
   and logo. Left and Right change the title, OK resumes it, and holding OK opens more choices.
 - **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on, including the
   rows you added yourself.
-- **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV also gives a Recent channels row.
+- **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV and Nuvio + IPTV
+  also give a Recent channels row, and Nuvio + IPTV adds your favourites and the live sports on your channels.
 - **Your apps** are the ones you choose, in your order, as wide banners or round icons. The one
   you're on glows softly in its own colour.
 - **YouTube subscriptions** appear as a row of videos.

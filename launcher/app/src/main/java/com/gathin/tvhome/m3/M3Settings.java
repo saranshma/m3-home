@@ -287,10 +287,15 @@ public class M3Settings extends Activity {
         List<String> live = M3Data.liveApps(this);
         row(R.drawable.m3_ic_live, "Live TV apps", live.isEmpty() ? "None" : live.size() == 1
                         ? M3Data.appLabel(this, live.get(0)) : live.size() + " apps",
-                "The apps on the Live tab. Sparkle TV also gives the Recent channels row.",
+                "The apps on the Live tab. Sparkle TV shares the channels you watched; Nuvio + IPTV also "
+                        + "shares favourites and live sports.",
                 () -> { mainFocus = focusedIndex(); showLiveApps(); }, null);
-        toggle(R.drawable.m3_ic_live, "Recent channels", "Channels you watched in Sparkle TV, newest first, on the "
-                + "Live tab. Selecting one tunes it.", "live_recent", true);
+        toggle(R.drawable.m3_ic_live, "Recent channels", "The channels you watched last, on the Live tab. Selecting one "
+                + "tunes it. From Sparkle TV and Nuvio + IPTV.", M3Live.KEYS[M3Live.RECENT], true);
+        toggle(R.drawable.m3_ic_live, "Favourite channels", "Your favourites and what's on them now, on the Live tab. From "
+                + "Nuvio + IPTV.", M3Live.KEYS[M3Live.FAVOURITES], true);
+        toggle(R.drawable.m3_ic_live, "Live sports", "Games on now that your channels are showing, on the Live tab. From "
+                + "Nuvio + IPTV.", M3Live.KEYS[M3Live.SPORTS], true);
 
         section("Sources");
         row(R.drawable.m3_ic_search, "Xperience", M3Data.hasXperience(this) ? "Connected" : "Not connected",

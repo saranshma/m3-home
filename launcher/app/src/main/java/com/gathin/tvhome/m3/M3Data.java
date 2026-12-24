@@ -35,7 +35,7 @@ import java.util.Set;
 /**
  * Where every row comes from:
  *  - Xperience (the add-on Nuvio is set up with): For you, Movies, Shows and genre catalogs, cached on disk
- *    for an hour. Play opens Nuvio's stream picker (movies), Details opens the title's page in Nuvio, Trailer
+ *    and refreshed once they are an hour old. Play opens Nuvio's stream picker (movies), Details opens the title's page in Nuvio, Trailer
  *    opens the trailer in YouTube.
  *  - Nuvio's own Continue watching entries in the TV provider (Play resumes where you left off).
  *  - YouTube's preview channels in the TV provider (Subscriptions, Recommended, ...).
@@ -88,6 +88,7 @@ public final class M3Data {
         public int glow;
         public String action;                   // in-launcher actions: "apps" (open the Apps tab), "genre"
         public boolean channelLogo;             // wide is a channel logo: fit on a tile, never cropped
+        public String cardTitle, cardText;      // what the card says under its picture, when not title and meta
         public String chip, playLabel;          // the hero's chip and Play button, when not the defaults
     }
 
@@ -96,6 +97,7 @@ public final class M3Data {
         public final int kind;
         public List<Item> items;       // null while loading
         public String note;            // small text after the row title
+        String pkg;                    // the Live tab: the app it came from
         public Row(String title, int kind) { this.title = title; this.kind = kind; }
     }
 
@@ -135,31 +137,65 @@ public final class M3Data {
     }
 
     /** One catalog, at most 30 titles. Disk-cached for an hour; a stale copy is used when the network fails. */
-    public static List<Item> xperience(Context c, String type, String catalog) {
+    public static List<Item> xperience(Context c, String type, String catalog) { return xperience(c, type, catalog, false); }
+
+    /** cached: whatever is on disk, however old, without asking the network. */
+    static List<Item> xperience(Context c, String type, String catalog, boolean cached) {
         String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
-        List<Item> out = new ArrayList<>();
         nuvio(c);                                     // titles open in the Nuvio that is here now
         if (demo(c)) return parse(sample(c, type, catalog), type, catalog, true);
-        if (manifest == null) return out;
-        File dir = new File(c.getCacheDir(), "xp");
-        //noinspection ResultOfMethodCallIgnored
-        dir.mkdirs();
-        File f = new File(dir, cacheName(type, catalog));
+        if (manifest == null) return new ArrayList<>();
+        File f = catalogFile(c, type, catalog);
         String json = null;
-        if (f.exists() && System.currentTimeMillis() - f.lastModified() < TTL) json = read(f);
-        if (json == null) {
+        if (!cached && !fresh(f)) {
             String base = manifest.substring(0, manifest.length() - "manifest.json".length());
             json = fetch(base + "catalog/" + segment(type) + "/" + segment(catalog) + ".json");
-            if (json != null) write(f, json);
-            else if (f.exists()) json = read(f);
+            if (hasList(json, "metas")) { if (current(c, manifest)) write(f, json); } else json = null;   // an error page never replaces a good list
         }
+        if (json == null && f.exists()) json = read(f);
         return parse(json, type, catalog, false);
+    }
+
+    /** Still the add-on in use: an answer from the one before it isn't saved. */
+    private static boolean current(Context c, String manifest) {
+        return manifest.equals(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null));
+    }
+
+    private static File catalogFile(Context c, String type, String catalog) {
+        return new File(new File(c.getCacheDir(), "xp"), cacheName(type, catalog));
+    }
+
+    private static boolean fresh(File f) {
+        return f.exists() && Math.abs(System.currentTimeMillis() - f.lastModified()) < TTL;
+    }
+
+    /** Whether a catalog's saved copy is young enough to need no look at the network. */
+    static boolean fresh(Context c, String type, String catalog) {
+        return demo(c) || fresh(catalogFile(c, type, catalog));
+    }
+
+    /** The same titles in the same order: nothing on screen would change. */
+    static boolean sameTitles(List<Item> a, List<Item> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++)
+            if (!java.util.Objects.equals(a.get(i).title, b.get(i).title) || !java.util.Objects.equals(a.get(i).wide, b.get(i).wide)) return false;
+        return true;
+    }
+
+    /** Whether an answer is JSON with that list in it. */
+    static boolean hasList(String json, String list) {
+        if (json == null) return false;
+        try {
+            return new JSONObject(json).optJSONArray(list) != null;
+        } catch (org.json.JSONException e) {
+            return false;
+        }
     }
 
     /**
      * Typed search, by Stremio's add-on standard: the catalogs whose manifest entry takes a "search" extra are
      * asked for catalog/{type}/{id}/search={query}.json. The first such catalog of the type answers (movie or
-     * series). The manifest is cached on disk for a day. Empty when Xperience has no searchable catalog.
+     * series). Empty when Xperience has no searchable catalog.
      */
     public static List<Item> search(Context c, String type, String query) {
         List<Item> out = new ArrayList<>();
@@ -185,16 +221,30 @@ public final class M3Data {
         }
     }
 
-    /** The add-on's manifest, cached on disk for an hour; a stale copy when the network fails, null without one. */
+    /**
+     * The add-on's manifest. Its lists rarely change, so a saved copy is used at once; past an hour it is fetched
+     * again behind it, for the next look. Null without a copy or a network.
+     */
     private static String manifestJson(Context c, String manifest) {
         File f = new File(new File(c.getCacheDir(), "xp"), "manifest.json");
-        String m = f.exists() && System.currentTimeMillis() - f.lastModified() < TTL ? read(f) : null;
-        if (m == null) {
-            m = fetch(manifest);
-            if (m != null) { //noinspection ResultOfMethodCallIgnored
-                f.getParentFile().mkdirs(); write(f, m); }
-            else if (f.exists()) m = read(f);
-        }
+        String m = f.exists() ? read(f) : null;
+        if (m == null) return fetchManifest(c, manifest, f);
+        if (!fresh(f) && refreshing.compareAndSet(false, true)) M3Work.run(M3Work.DATA, () -> {
+            try {
+                fetchManifest(c, manifest, f);
+            } finally {
+                refreshing.set(false);
+            }
+        });
+        return m;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean refreshing = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static String fetchManifest(Context c, String manifest, File f) {
+        String m = fetch(manifest);
+        if (!hasList(m, "catalogs")) return null;
+        if (current(c, manifest)) write(f, m);
         return m;
     }
 
@@ -309,7 +359,12 @@ public final class M3Data {
         List<Item> out = new ArrayList<>();
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         if (q.isEmpty()) return out;
-        for (Item it : apps(c)) if (it.title != null && it.title.toLowerCase(Locale.ROOT).contains(q)) out.add(it);
+        PackageManager pm = c.getPackageManager();
+        Set<String> hits = new HashSet<>();            // by name first: only their pictures are loaded
+        for (ResolveInfo ri : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0))
+            if (String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT).contains(q)) hits.add(ri.activityInfo.packageName);
+        if (!hits.isEmpty())
+            for (Item it : apps(c, false, hits)) if (it.title.toLowerCase(Locale.ROOT).contains(q)) out.add(it);
         return out;
     }
 
@@ -483,7 +538,7 @@ public final class M3Data {
     }
 
     /** The genre tiles, each with the backdrop of its top title as artwork. */
-    public static List<Item> genres(Context c) {
+    static List<Item> genres(Context c, boolean cached) {
         List<Item> out = new ArrayList<>();
         java.util.Set<String> ids = new java.util.HashSet<>();
         List<Catalog> own = catalogs(c);
@@ -495,12 +550,17 @@ public final class M3Data {
             it.action = "genre";
             it.meta = "Movies & shows";
             it.description = "Browse " + g[1].toLowerCase(Locale.ROOT) + " movies and shows.";
-            List<Item> top = xperience(c, "movie", "genre_" + g[0] + "_movies");
+            List<Item> top = xperience(c, "movie", "genre_" + g[0] + "_movies", cached);
             if (!top.isEmpty()) { it.backdrop = top.get(0).backdrop; it.wide = top.get(0).wide; }
             else if (!ids.contains("genre_" + g[0] + "_series")) continue;   // nothing behind this tile
             out.add(it);
         }
         return out;
+    }
+
+    static boolean genresFresh(Context c) {
+        for (String[] g : GENRES) if (!fresh(c, "movie", "genre_" + g[0] + "_movies")) return false;
+        return true;
     }
 
     // ---------------- TV provider: Nuvio Continue watching ----------------
@@ -572,14 +632,13 @@ public final class M3Data {
         return out;
     }
 
-    private static String left(long ms) {
+    static String left(long ms) {
         long m = Math.max(1, ms / 60000);
         return (m >= 60 ? (m / 60) + "h " + (m % 60) + "m" : m + "m") + " left";
     }
 
     // ---------------- TV provider: YouTube preview channels ----------------
 
-    /** YouTube's channels as rows, Subscriptions first. */
     /** For you's last row: only YouTube's Subscriptions channel (no Recommended), as title cards. */
     public static List<Item> youtubeSubscriptions(Context c) {
         for (Row r : youtube(c, 99))
@@ -587,6 +646,7 @@ public final class M3Data {
         return new ArrayList<>();
     }
 
+    /** YouTube's channels as rows, Subscriptions first. */
     public static List<Row> youtube(Context c, int maxRows) {
         if (demo(c)) {
             Row r = new Row("YouTube · Subscriptions (sample)", LAND);
@@ -663,16 +723,16 @@ public final class M3Data {
     // ---------------- apps ----------------
 
     /** Installed TV apps as landscape banners, your sources first. */
-    public static List<Item> apps(Context c) { return apps(c, false); }
+    public static List<Item> apps(Context c) { return apps(c, false, null); }
 
-    /** circles: with round icons for For you's row, instead of banners. */
-    static List<Item> apps(Context c, boolean circles) {
+    /** circles: with round icons for For you's row, instead of banners. only: just these packages, null for all. */
+    static List<Item> apps(Context c, boolean circles, java.util.Collection<String> only) {
         PackageManager pm = c.getPackageManager();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         List<Item> out = new ArrayList<>();
         for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
             ActivityInfo a = ri.activityInfo;
-            if (c.getPackageName().equals(a.packageName)) continue;
+            if (c.getPackageName().equals(a.packageName) || only != null && !only.contains(a.packageName)) continue;
             Item it = new Item();
             it.title = String.valueOf(ri.loadLabel(pm));
             it.subtitle = a.packageName;
@@ -686,6 +746,7 @@ public final class M3Data {
                         M3Style.circleIcon(own || banner == null ? ri.loadIcon(pm) : banner, M3Style.u(72)));
                 it.banner = false;
             }
+            it.glow = M3Motion.glowColor(it.icon, 0xFFE6E6E6);     // here, not when the card first shows
             it.meta = "App";
             it.intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
                     .setComponent(new ComponentName(a.packageName, a.name))
@@ -744,7 +805,11 @@ public final class M3Data {
 
     /** The apps in For you's row, in order: the ones you chose, or the first few until you choose. */
     static List<String> homeApps(Context c) {
-        return homeApps(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("home_apps", null), appPackages(c));
+        return homeAppsOf(c, appPackages(c));
+    }
+
+    static List<String> homeAppsOf(Context c, List<String> installed) {
+        return homeApps(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("home_apps", null), installed);
     }
 
     /** saved: null until something was chosen; "" when every app was taken off. Uninstalled apps drop out. */
@@ -810,67 +875,32 @@ public final class M3Data {
         return it;
     }
 
-    /**
-     * The channels last watched in the Live TV apps, from the "Recent channels" row each publishes to the home
-     * screen (Sparkle TV does; TiviMate publishes nothing). Newest first, by the row's weight. Each opens its channel.
-     */
-    public static List<Item> recentChannels(Context c) {
-        List<String> apps = liveApps(c);
-        Map<Long, String> rowApp = new HashMap<>();
-        try (Cursor cur = c.getContentResolver().query(TvContract.Channels.CONTENT_URI,
-                new String[]{"_id", "package_name", "display_name", "type"}, null, null, null)) {
-            while (cur != null && cur.moveToNext()) {
-                String pkg = cur.getString(1), name = cur.getString(2);
-                if (apps.contains(pkg) && TvContract.Channels.TYPE_PREVIEW.equals(cur.getString(3)) && name != null
-                        && name.toLowerCase(Locale.ROOT).contains("recent")) rowApp.put(cur.getLong(0), pkg);
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "live channels: " + e);
-        }
-        List<Object[]> found = new ArrayList<>();
-        if (!rowApp.isEmpty()) try (Cursor cur = c.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI,
-                new String[]{"channel_id", "title", "poster_art_uri", "logo_uri", "intent_uri", "short_description",
-                        "weight", "_id"}, null, null, null)) {
-            while (cur != null && cur.moveToNext()) {
-                String pkg = rowApp.get(cur.getLong(0)), title = cur.getString(1);
-                if (pkg == null || title == null || title.startsWith("Play this to learn")) continue;   // Sparkle's own ad
-                Intent i = safeIntent(cur.getString(4), pkg);
-                if (i == null) continue;
-                Item it = new Item();
-                it.title = title;
-                it.wide = cur.getString(3) != null ? cur.getString(3) : cur.getString(2);
-                it.channelLogo = true;
-                it.meta = appLabel(c, pkg);
-                it.description = cur.getString(5);
-                it.chip = "RECENT CHANNEL · " + it.meta.toUpperCase(Locale.ROOT);
-                it.playLabel = "Watch";
-                it.intent = i;
-                it.play = i;
-                found.add(new Object[]{it, cur.getInt(6), cur.getLong(7)});
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "recent channels: " + e);
-        }
-        // Sparkle refreshes its row some time after a channel change; Now Playing tells us at once (seen()).
-        Map<String, ?> seen = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getAll();
-        for (Object[] f : found) {
-            Object t = seen.get("seen_" + ((Item) f[0]).title.toLowerCase(Locale.ROOT));
-            if (t instanceof Long && (Long) t > (Integer) f[1]) f[1] = (int) (long) (Long) t;
-        }
-        found.sort((a, b) -> {
-            int w = Integer.compare((Integer) b[1], (Integer) a[1]);
-            return w != 0 ? w : Long.compare((Long) b[2], (Long) a[2]);
-        });
-        List<Item> out = new ArrayList<>();
-        for (Object[] f : found) out.add((Item) f[0]);
-        return out;
-    }
-
     /** A Live TV app is playing this channel now (from Now Playing): it moves to the front of Recent channels. */
     public static void seen(Context c, String channel) {
         if (channel == null || channel.isEmpty()) return;
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putLong("seen_" + channel.toLowerCase(Locale.ROOT), System.currentTimeMillis() / 1000).apply();
+        long now = System.currentTimeMillis() / 1000;
+        if (channel.equals(seenLast) && Math.abs(now - seenAt) < 60) return;     // players report every few seconds
+        seenLast = channel;
+        seenAt = now;
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor e = p.edit();
+        for (String old : seenToDrop(p.getAll())) e.remove(old);
+        e.putLong("seen_" + channel.toLowerCase(Locale.ROOT), now).apply();
+    }
+
+    private static String seenLast;
+    private static long seenAt;
+    private static final int SEEN_KEPT = 30;
+
+    /** The channels watched longest ago, past the SEEN_KEPT newest: they would pile up for ever. */
+    static List<String> seenToDrop(Map<String, ?> prefs) {
+        List<Map.Entry<String, ?>> l = new ArrayList<>();
+        for (Map.Entry<String, ?> e : prefs.entrySet())
+            if (e.getKey().startsWith("seen_") && e.getValue() instanceof Long) l.add(e);
+        l.sort((a, b) -> Long.compare((Long) b.getValue(), (Long) a.getValue()));
+        List<String> out = new ArrayList<>();
+        for (int i = SEEN_KEPT; i < l.size(); i++) out.add(l.get(i).getKey());
+        return out;
     }
 
     static String appLabel(Context c, String pkg) {
@@ -904,10 +934,6 @@ public final class M3Data {
         } catch (PackageManager.NameNotFoundException e) {
             return null;
         }
-    }
-
-    public static Item tivimate(Context c) {
-        return liveApp(c, TIVIMATE);
     }
 
     // ---------------- launcher settings (M3Settings) ----------------
@@ -1066,10 +1092,21 @@ public final class M3Data {
         }
     }
 
+    /** Written beside the old copy, then swapped in: another thread, or a power cut, never finds half a file. */
     private static void write(File f, String s) {
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(s.getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
+        File dir = f.getParentFile();
+        if (dir == null || !dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return;
+        File part = null;
+        try {
+            part = File.createTempFile("part", null, dir);
+            try (FileOutputStream out = new FileOutputStream(part)) {
+                out.write(s.getBytes(StandardCharsets.UTF_8));
+            }
+            if (part.renameTo(f)) part = null;
+        } catch (java.io.IOException ignored) {        // no room: it is fetched again next time
+        } finally {
+            if (part != null) //noinspection ResultOfMethodCallIgnored
+                part.delete();
         }
     }
 }

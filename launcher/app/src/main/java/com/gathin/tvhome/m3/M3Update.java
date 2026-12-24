@@ -192,7 +192,8 @@ final class M3Update {
      */
     static BroadcastReceiver install(Context c, File apk, Consumer<String> said) throws IOException {
         Context app = c.getApplicationContext();
-        String action = app.getPackageName() + ".UPDATE_STATUS";
+        // New each time: before Android 13 any app could send this receiver a made-up answer, if it knew the name.
+        String action = app.getPackageName() + ".UPDATE_STATUS." + java.util.UUID.randomUUID();
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             @SuppressWarnings("deprecation")
@@ -244,7 +245,7 @@ final class M3Update {
         }
     }
 
-    /** Before Android 13 a receiver can't be marked private; this one only opens Android's installer or shows a line. */
+    /** Before Android 13 a receiver can't be marked private: the action's name is secret instead (see install()). */
     @android.annotation.SuppressLint("UnspecifiedRegisterReceiverFlag")
     private static void registerOld(Context app, BroadcastReceiver receiver, IntentFilter filter) {
         app.registerReceiver(receiver, filter);

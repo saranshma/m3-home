@@ -24,7 +24,7 @@ All of these are optional. M3 Home hides what it can't fill.
 |---|---|
 | Nuvio for TV, from Google Play or [GitHub](https://github.com/NuvioMedia/NuvioTV/releases), or a fork of it | Continue watching, title pages and playback. Sign in and play something, so there is something to continue. |
 | Xperience | The movie and show rows, the Movies and Shows tabs, and search. See the next step. |
-| TiviMate, Sparkle TV or another Live TV app | The Live tab. Only Sparkle TV shares its recent channels. |
+| TiviMate, Sparkle TV or another Live TV app | The Live tab. Sparkle TV and Nuvio + IPTV share your recent channels; Nuvio + IPTV also shares favourites and live sports. TiviMate shares nothing, so it only gets a card that opens it. |
 | YouTube for TV, signed in | The Subscriptions row. |
 
 ## 2. Get your Xperience link
@@ -78,7 +78,11 @@ to allow Downloader to install unknown apps; you can take that permission back a
 ```bash
 adb connect <tv ip>:5555
 adb install -r m3-home.apk
+adb shell cmd package compile -m speed -f com.gathin.tvhome
 ```
+
+The last line has the TV compile the app now, which makes M3 Home smoother from its next start. Otherwise the TV does
+it by itself, some time later.
 
 Then open **M3 Home** from the TV's app list. If the TV asks whether M3 Home may read TV listings, allow it:
 Continue watching, YouTube and Recent channels come from there.

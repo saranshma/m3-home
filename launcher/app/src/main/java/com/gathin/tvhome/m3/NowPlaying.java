@@ -28,6 +28,9 @@ final class NowPlaying {
     boolean playing;
     private long position, duration, updated;
     private float speed;
+    /** The session's metadata as last sent. Asking for it copies the cover from the player's app every time. */
+    private MediaMetadata data;
+    private boolean stopped;
 
     private final Context context;
     private final Handler main;
@@ -37,7 +40,7 @@ final class NowPlaying {
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions = l -> pick(l);
     private final MediaController.Callback callback = new MediaController.Callback() {
         @Override public void onPlaybackStateChanged(PlaybackState s) { read(); }
-        @Override public void onMetadataChanged(MediaMetadata m) { read(); }
+        @Override public void onMetadataChanged(MediaMetadata m) { data = m; read(); }
         @Override public void onSessionDestroyed() { refresh(); }
     };
 
@@ -78,6 +81,7 @@ final class NowPlaying {
     boolean start() {
         msm = (MediaSessionManager) context.getSystemService(Context.MEDIA_SESSION_SERVICE);
         if (msm == null) return false;
+        stopped = false;
         try {
             msm.addOnActiveSessionsChangedListener(sessions, access, main);
             pick(msm.getActiveSessions(access));
@@ -88,23 +92,35 @@ final class NowPlaying {
     }
 
     void stop() {
+        stopped = true;
         if (msm != null) try { msm.removeOnActiveSessionsChangedListener(sessions); } catch (RuntimeException ignored) { }
         if (controller != null) controller.unregisterCallback(callback);
+        controller = null;
+        data = null;
     }
 
     void refresh() {
-        if (msm == null) return;
+        if (msm == null || stopped) return;
         try { pick(msm.getActiveSessions(access)); } catch (SecurityException ignored) { }
     }
 
     /** The session to show: one that is playing, else one that is paused; never our own or a stopped one. */
     private void pick(List<MediaController> list) {
+        if (stopped) return;                          // a change already on its way when we stopped listening
         MediaController best = null;
+        MediaMetadata bestData = null;
         if (list != null) for (MediaController m : list) {
-            if (context.getPackageName().equals(m.getPackageName()) || m.getMetadata() == null) continue;
-            int st = m.getPlaybackState() == null ? PlaybackState.STATE_NONE : m.getPlaybackState().getState();
-            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) { best = m; break; }
-            if (best == null && st == PlaybackState.STATE_PAUSED) best = m;
+            if (context.getPackageName().equals(m.getPackageName())) continue;
+            PlaybackState s = m.getPlaybackState();
+            int st = s == null ? PlaybackState.STATE_NONE : s.getState();
+            boolean plays = st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING;
+            if (!plays && (best != null || st != PlaybackState.STATE_PAUSED)) continue;
+            boolean same = data != null && controller != null && m.getSessionToken().equals(controller.getSessionToken());
+            MediaMetadata md = same ? data : m.getMetadata();
+            if (md == null) continue;
+            best = m;
+            bestData = md;
+            if (plays) break;
         }
         if (best == null && controller == null) return;
         if (best == null || controller == null || !best.getSessionToken().equals(controller.getSessionToken())) {
@@ -112,6 +128,7 @@ final class NowPlaying {
             controller = best;
             if (best != null) best.registerCallback(callback, main);
         }
+        data = bestData;
         read();
     }
 
@@ -119,7 +136,7 @@ final class NowPlaying {
         MediaController m = controller;
         PlaybackState s = m == null ? null : m.getPlaybackState();
         int st = s == null ? PlaybackState.STATE_NONE : s.getState();
-        if (m == null || m.getMetadata() == null || st == PlaybackState.STATE_NONE || st == PlaybackState.STATE_STOPPED
+        if (m == null || data == null || st == PlaybackState.STATE_NONE || st == PlaybackState.STATE_STOPPED
                 || st == PlaybackState.STATE_ERROR) {
             boolean had = title != null;
             title = null;
@@ -128,7 +145,7 @@ final class NowPlaying {
             if (had) listener.onNowPlaying(this);
             return;
         }
-        MediaMetadata md = m.getMetadata();
+        MediaMetadata md = data;
         title = first(md, MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_TITLE);
         artist = first(md, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, MediaMetadata.METADATA_KEY_ARTIST,
                 MediaMetadata.METADATA_KEY_ALBUM_ARTIST);

@@ -74,6 +74,7 @@ public final class M3Panel extends Activity {
     private Volume volume;
     private final List<Tile> tiles = new ArrayList<>();
     private boolean asking, closing;
+    private long dated;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -207,7 +208,7 @@ public final class M3Panel extends Activity {
         media.setBackground(M3Style.round(M3Style.tertiaryContainer, 24));
         art = new FrameLayout(this);                  // the cover, with a button in its corner: opens the app
         art.setClipChildren(false);
-        mediaArt = new M3Style.RoundImage(u(16), false);
+        mediaArt = new M3Style.RoundImage(u(16));
         mediaArt.setFill(M3Style.surfaceHighest);
         art.setBackground(mediaArt);
         ImageView go = new ImageView(this);
@@ -320,7 +321,11 @@ public final class M3Panel extends Activity {
     private void refresh() {
         Date d = new Date();
         clock.setText(DateFormat.getTimeFormat(this).format(d));
-        date.setText(DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEdMMM"), d));
+        long minute = d.getTime() / 60_000;
+        if (minute != dated) {                        // working out the date's pattern is slow, and this runs every second
+            dated = minute;
+            date.setText(DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEdMMM"), d));
+        }
         for (Tile t : tiles) t.refresh(false);
         volume.refresh();
         paintProgress();

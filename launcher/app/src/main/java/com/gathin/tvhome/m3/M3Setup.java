@@ -533,6 +533,10 @@ public class M3Setup extends Activity {
                 ui(() -> status("Setting up…", false));
                 adb.shell("pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS");
                 adb.shell("cmd notification allow_listener " + pkg + "/" + MediaListener.class.getName());
+                // Smoother from the next start. Before it is Home: Android 14 compiles the Home app only as far as it has
+                // been used, which on a new install is not at all.
+                ui(() -> status("Getting M3 Home ready to run smoothly…", false));
+                adb.shell("timeout 20 cmd package compile -m speed -f " + pkg);   // LocalAdb gives up after 30 s
                 adb.shell("cmd package set-home-activity --user 0 " + comp);
                 String home = lastLine(adb.shell(
                         "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME"));

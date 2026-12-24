@@ -18,7 +18,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -47,8 +46,6 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 
 /**
@@ -72,20 +69,18 @@ public class M3Home extends Activity {
     private static final int FULL_H = 368;
     private static final String PERM = "android.permission.READ_TV_LISTINGS";
     private static final long REBUILD_MS = 60 * 60 * 1000L;
+    /** The Live tab says what is on: read again when Home comes back after this long. */
+    private static final long LIVE_REBUILD_MS = 2 * 60 * 1000L;
     /** Genre tile shapes, in turn: cookie, clover, burst, soft square, flower, wavy circle. {lobes, depth} */
     private static final float[][] SHAPES = {{9, .07f}, {4, .13f}, {12, .055f}, {4, .05f}, {6, .1f}, {8, .045f}};
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService io = Executors.newFixedThreadPool(2, r -> {
-        Thread t = new Thread(() -> {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-            r.run();
-        }, "m3-data");
-        t.setDaemon(true);
-        return t;
-    });
-
     private FrameLayout root;
+    /**
+     * Taken off again in onDestroy(): Android keeps the window when Launcher settings rebuild Home, and the listener
+     * with it, so every earlier Home stayed in memory and answered each press too.
+     */
+    private final android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusListener = (old, now) -> onFocus(now);
     private View bg;
     /** Full-bleed mode (config m3_hero_full_bleed): the backdrop fills the screen behind everything, no card. */
     private boolean full;
@@ -107,7 +102,7 @@ public class M3Home extends Activity {
     private boolean heroShown = true;
     private String composedUrl = "\0";
     private final ColorDrawable windowColor = new ColorDrawable(M3Style.surface);
-    private int bgGen;
+    private volatile int bgGen;
     private M3Style.PolarShape inputsShape;
     /** The top left button: Inputs, or what Launcher settings gives it instead (topLeft, M3Data.topLeft). */
     private ImageView inputsBtn;
@@ -149,7 +144,9 @@ public class M3Home extends Activity {
     private final RowsAdapter rowsAdapter = new RowsAdapter();
     private final RecyclerView.RecycledViewPool pool = new RecyclerView.RecycledViewPool();
 
-    private int tab = 0, generation = 0, focusedRow = -1;
+    private int tab = 0, focusedRow = -1;
+    /** Goes up with every page built: work for an earlier one is dropped. */
+    private volatile int generation;
     private Item genre;            // non-null while a genre's rows are shown
     /** genre is this while the search page is open: its field sits in the hero card, results fill the rows. */
     private final Item SEARCH = new Item();
@@ -185,6 +182,7 @@ public class M3Home extends Activity {
     private String nowKey;
     private final Runnable mediaTick = new Runnable() {
         @Override public void run() {
+            if (nowPlaying == null || !nowPlaying.active() || !nowPlaying.playing || !inFront) return;   // onNowPlaying() starts it again
             updateNowWave();
             main.postDelayed(this, 1000);
         }
@@ -219,13 +217,13 @@ public class M3Home extends Activity {
         @Override public void run() {
             clock.setText(DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date()));
             // The weather by it, at most once an hour and only while Home is on screen.
-            if (M3Weather.due(M3Home.this)) io.execute(() -> {
+            if (M3Weather.due(M3Home.this)) M3Work.run(M3Work.DATA, () -> {
                 M3Weather.refresh(getApplicationContext());
                 main.post(M3Home.this::paintWeather);
             });
             paintWeather();
             // A newer M3 Home, looked for once a day: only a dot on the gear.
-            if (M3Update.due(M3Home.this)) io.execute(() -> {
+            if (M3Update.due(M3Home.this)) M3Work.run(M3Work.DATA, () -> {
                 M3Update.look(getApplicationContext());
                 main.post(M3Home.this::paintUpdate);
             });
@@ -290,7 +288,7 @@ public class M3Home extends Activity {
         }
         if (inputsAsked) { inputsAsked = false; main.postDelayed(() -> { if (inFront) showInputs(); }, 200); }
         // Put the remote's button helper back if a force stop took it off (restore_key_services).
-        io.execute(() -> com.gathin.tvhome.InputNamesBridge.restoreKeyServices(this));
+        M3Work.run(M3Work.DATA, () -> com.gathin.tvhome.InputNamesBridge.restoreKeyServices(this));
         main.post(tick);
         main.removeCallbacks(heroAdvance);
         if (advanceMs > 0) main.postDelayed(heroAdvance, advanceMs);
@@ -298,7 +296,7 @@ public class M3Home extends Activity {
         main.removeCallbacks(mediaTick);
         main.post(mediaTick);
         // A Nuvio installed or removed meanwhile: the titles on screen would open the wrong one.
-        io.execute(() -> {
+        M3Work.run(M3Work.DATA, () -> {
             String nuvio = String.valueOf(M3Data.nuvio(this));
             main.post(() -> {
                 boolean changed = nuvioSeen != null && !nuvio.equals(nuvioSeen);
@@ -306,7 +304,7 @@ public class M3Home extends Activity {
                 if (changed && inFront) selectTab(tab, true);
             });
         });
-        if (appsDirty || System.currentTimeMillis() - lastBuild > REBUILD_MS) { appsDirty = false; selectTab(tab, true); }
+        if (appsDirty || System.currentTimeMillis() - lastBuild > (tab == 3 && genre == null ? LIVE_REBUILD_MS : REBUILD_MS)) { appsDirty = false; selectTab(tab, true); }
         else refreshContinueWatching();
         // Coming back with the tabs focused: make sure no row is left part-scrolled over the hero.
         main.postDelayed(() -> {
@@ -327,6 +325,13 @@ public class M3Home extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         if (nowPlaying != null) nowPlaying.stop();
+        // Whatever is still on its way finds nobody here, and nothing keeps this screen in memory.
+        root.getViewTreeObserver().removeOnGlobalFocusChangeListener(focusListener);
+        generation++;
+        bgGen++;
+        main.removeCallbacksAndMessages(null);
+        if (heroColorAnim != null) heroColorAnim.cancel();
+        rowsRv.setAdapter(null);
     }
 
     @Override
@@ -341,6 +346,7 @@ public class M3Home extends Activity {
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         M3Images.trim();
+        if (level >= TRIM_MEMORY_BACKGROUND) titleArt.evictAll();    // the cards on screen keep theirs
     }
 
     @Override
@@ -403,6 +409,9 @@ public class M3Home extends Activity {
     private boolean takeExtras(Intent i) {
         // The general edition takes no extras: any app on the TV can start Home, and could swap the add-on link.
         if (i == null || getResources().getBoolean(R.bool.m3_setup_wizard)) return false;
+        // Here they come from the install script, over ADB: with debugging off, it's another app asking.
+        if (Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 0
+                && Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0) == 0) return false;
         boolean changed = false;
         if (i.hasExtra("m3_demo")) {
             M3Data.setDemo(this, i.getBooleanExtra("m3_demo", false));
@@ -672,7 +681,7 @@ public class M3Home extends Activity {
         rp.topMargin = u(ROWS_TOP);
         content.addView(rowsRv, rp);
 
-        root.getViewTreeObserver().addOnGlobalFocusChangeListener((old, now) -> onFocus(now));
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener(focusListener);
         applyPalette();
         compose(null);
     }
@@ -726,10 +735,6 @@ public class M3Home extends Activity {
                 : ColorStateList.valueOf(f ? M3Style.onPrimary : M3Style.surface));
     }
 
-    /**
-     * A menu under the Inputs button: the TV's HDMI inputs, named as in its Settings (a CEC device by its own
-     * name, "PlayStation 5 · HDMI 2"), with whether something is on. Inputs hidden in Settings stay out.
-     */
     // ------------------------------------------------------------------ app menu
 
     /** On For you itself, whose apps row has its own list and order (not a genre's page or search). */
@@ -1026,14 +1031,16 @@ public class M3Home extends Activity {
         release(c, c.isFocused());
     }
 
+    /**
+     * A menu under the Inputs button: the TV's HDMI inputs, named as in its Settings (a CEC device by its own
+     * name, "PlayStation 5 · HDMI 2"), with whether something is on. Inputs hidden in Settings stay out.
+     */
     private void showInputs() {
         android.media.tv.TvInputManager tim = (android.media.tv.TvInputManager) getSystemService(TV_INPUT_SERVICE);
         List<android.media.tv.TvInputInfo> all = new ArrayList<>();
         if (tim != null) {
             try { all.addAll(tim.getTvInputList()); } catch (RuntimeException ignored) { }
         }
-        java.util.Set<String> ports = new java.util.HashSet<>();
-        for (android.media.tv.TvInputInfo i : all) if (i.isPassthroughInput() && i.getParentId() == null) ports.add(i.getId());
         all.sort((a, b) -> String.valueOf(a.loadLabel(this)).compareToIgnoreCase(String.valueOf(b.loadLabel(this))));
 
         LinearLayout list = new LinearLayout(this);
@@ -1195,25 +1202,26 @@ public class M3Home extends Activity {
                 loadContinue(gen, false);
                 int look = M3Data.homeAppKind(this);
                 add(gen, "Your apps", look, () -> {
-                    List<Item> all = M3Data.apps(this, look == M3Data.CIRCLE), l = new ArrayList<>();
-                    for (String pkg : M3Data.homeApps(this))
+                    List<String> installed = M3Data.appPackages(this), mine = M3Data.homeAppsOf(this, installed);
+                    List<Item> all = M3Data.apps(this, look == M3Data.CIRCLE, mine), l = new ArrayList<>();
+                    for (String pkg : mine)
                         for (Item it : all) if (pkg.equals(it.subtitle)) { l.add(it); break; }
                     Item more = new Item();
                     more.title = "All apps";
-                    more.meta = all.size() + " apps";
+                    more.meta = installed.size() + " apps";
                     more.description = "Every app on this TV.";
                     more.action = "apps";
                     l.add(more);
                     return l;
                 }).note = "Hold OK to change";
                 if (xp) {                             // each can be hidden in Launcher settings
-                    if (row("row_movies")) add(gen, "For you · Movies", M3Data.TITLE, () -> M3Data.xperience(this, "movie", "recs_movies_for_you")).note = "Picked by Xperience";
-                    if (row("row_shows")) add(gen, "For you · Shows", M3Data.TITLE, () -> M3Data.xperience(this, "series", "recs_series_for_you")).note = "Picked by Xperience";
-                    if (row("row_genres")) add(gen, "Browse by genre", M3Data.GENRE, () -> M3Data.genres(this));
-                    if (row("row_top_movies")) add(gen, "Top 10 movies today", M3Data.TITLE, () -> top(M3Data.xperience(this, "movie", "snoak_top100_movies"), 10));
-                    if (row("row_more_movies")) add(gen, "More like what you watched", M3Data.TITLE, () -> M3Data.xperience(this, "movie", "recs_recent_1_movies")).note = "From your history";
-                    if (row("row_top_shows")) add(gen, "Top 10 shows today", M3Data.TITLE, () -> top(M3Data.xperience(this, "series", "snoak_top100_series"), 10));
-                    if (row("row_more_shows")) add(gen, "More shows like what you watched", M3Data.TITLE, () -> M3Data.xperience(this, "series", "recs_recent_1_series"));
+                    if (row("row_movies")) addTitles(gen, "For you · Movies", "movie", "recs_movies_for_you", 0).note = "Picked by Xperience";
+                    if (row("row_shows")) addTitles(gen, "For you · Shows", "series", "recs_series_for_you", 0).note = "Picked by Xperience";
+                    if (row("row_genres")) addGenres(gen, "Browse by genre");
+                    if (row("row_top_movies")) addTitles(gen, "Top 10 movies today", "movie", "snoak_top100_movies", 10);
+                    if (row("row_more_movies")) addTitles(gen, "More like what you watched", "movie", "recs_recent_1_movies", 0).note = "From your history";
+                    if (row("row_top_shows")) addTitles(gen, "Top 10 shows today", "series", "snoak_top100_series", 10);
+                    if (row("row_more_shows")) addTitles(gen, "More shows like what you watched", "series", "recs_recent_1_series", 0);
                     addOwnForYou(gen);
                 }
                 if (row("row_youtube")) add(gen, "YouTube · Subscriptions", M3Data.TITLE, () -> M3Data.youtubeSubscriptions(this));
@@ -1227,21 +1235,13 @@ public class M3Home extends Activity {
             }
             case 3: {
                 // What's on now in a Live TV app (Sparkle reports programme, channel and description), then the
-                // channels last watched, from the app's Recent channels row. Selecting one tunes it.
+                // channels and games the Live TV apps publish (M3Live). Selecting one tunes it.
                 Item onNow = liveNow();
                 liveKey = onNow == null ? null : onNow.title + "|" + onNow.meta;
-                if (M3Data.opt(this, "live_recent", true)) add(gen, "Recent channels", M3Data.LAND, () -> {
-                    List<Item> l = M3Data.recentChannels(this);
-                    if (onNow != null) {
-                        for (Item c : l)                     // Watch returns to that channel, with its logo
-                            if (onNow.meta != null && c.title.equalsIgnoreCase(onNow.meta)) {
-                                onNow.play = onNow.intent = c.intent;
-                                onNow.wide = c.wide;
-                                onNow.backdrop = "logo:" + c.wide;
-                            }
-                        l.add(0, onNow);
-                    }
-                    for (Item c : l) if (c.backdrop == null && c.wide != null) c.backdrop = "logo:" + c.wide;
+                String nowPkg = onNow == null ? null : nowPlaying.pkg;
+                addMany(gen, M3Live.TITLES[M3Live.RECENT], M3Data.LAND, () -> {
+                    List<Row> l = M3Live.rows(this);
+                    if (onNow != null && M3Data.opt(this, M3Live.KEYS[M3Live.RECENT], true)) M3Live.addOnNow(l, onNow, nowPkg);
                     return l;
                 });
                 add(gen, "Live TV apps", M3Data.FEATURE, () -> {
@@ -1307,8 +1307,8 @@ public class M3Home extends Activity {
         for (int i = 0; i < picks.length; i++) {
             String[] c = picks[i];
             skip.add(c[1]);
-            add(gen, c[0], M3Data.TITLE, () -> M3Data.xperience(this, type, c[1]));
-            if (i == 1) add(gen, "Genres", M3Data.GENRE, () -> M3Data.genres(this));
+            addTitles(gen, c[0], type, c[1], 0);
+            if (i == 1) addGenres(gen, "Genres");
         }
         for (String[] g : M3Data.GENRES)              // these are behind the Genres tiles
             for (String k : new String[]{"", "_toprated", "_latest"})
@@ -1342,7 +1342,8 @@ public class M3Home extends Activity {
     private void addOwn(int gen, java.util.function.Function<List<M3Data.Catalog>, List<M3Data.Catalog>> pick, Runnable unread) {
         Row placeholder = new Row("From your add-on", M3Data.TITLE);
         rows.add(placeholder);
-        io.execute(() -> {
+        M3Work.run(M3Work.DATA, () -> {
+            if (gen != generation) return;
             List<M3Data.Catalog> got = pick.apply(M3Data.catalogs(this));
             main.post(() -> {
                 if (gen != generation) return;
@@ -1357,7 +1358,7 @@ public class M3Home extends Activity {
                 rowsAdapter.notifyItemRangeInserted(at, added.size());
                 for (int i = 0; i < got.size(); i++) {
                     M3Data.Catalog c = got.get(i);
-                    load(gen, added.get(i), () -> M3Data.xperience(this, c.type, c.id));
+                    loadTitles(gen, added.get(i), c.type, c.id, 0);
                 }
             });
         });
@@ -1375,7 +1376,7 @@ public class M3Home extends Activity {
                 {"Latest " + name.toLowerCase(Locale.ROOT) + " movies", "movie", "genre_" + k + "_latest_movies"},
                 {"Top rated " + name.toLowerCase(Locale.ROOT) + " shows", "series", "genre_" + k + "_toprated_series"},
                 {"Latest " + name.toLowerCase(Locale.ROOT) + " shows", "series", "genre_" + k + "_latest_series"}};
-        for (String[] c : cats) add(gen, c[0], M3Data.TITLE, () -> M3Data.xperience(this, c[1], c[2]));
+        for (String[] c : cats) addTitles(gen, c[0], c[1], c[2], 0);
         endRows();
         setHeroText(name, "GENRE", "Movies and shows from your Xperience catalogs. Back returns to " + TABS[tab] + ".", null);
         main.post(() -> rowsRv.requestFocus());
@@ -1511,40 +1512,108 @@ public class M3Home extends Activity {
         return r;
     }
 
-    /** Fills a row that is already in the list; takes it out when it has nothing. */
-    private void load(int gen, Row r, Supplier<List<Item>> load) {
-        io.execute(() -> {
-            List<Item> items = load.get();
-            main.post(() -> {
+    /** A row of the add-on's titles; most: how many at most, 0 for all. */
+    private Row addTitles(int gen, String title, String type, String catalog, int most) {
+        Row r = new Row(title, M3Data.TITLE);
+        rows.add(r);
+        loadTitles(gen, r, type, catalog, most);
+        return r;
+    }
+
+    private void loadTitles(int gen, Row r, String type, String catalog, int most) {
+        loadSaved(gen, r, () -> M3Data.fresh(this, type, catalog), cached -> {
+            List<Item> l = M3Data.xperience(this, type, catalog, cached);
+            return most > 0 ? top(l, most) : l;
+        });
+    }
+
+    private void addGenres(int gen, String title) {
+        Row r = new Row(title, M3Data.GENRE);
+        rows.add(r);
+        loadSaved(gen, r, () -> M3Data.genresFresh(this), cached -> M3Data.genres(this, cached));
+    }
+
+    /**
+     * Shows a row's saved copy at once, whatever its age. An old one is then fetched again behind every other row's
+     * saved copy, and takes its place, unless it's the same or you are on that row by then.
+     */
+    private void loadSaved(int gen, Row r, java.util.function.BooleanSupplier fresh, java.util.function.Function<Boolean, List<Item>> read) {
+        M3Work.run(M3Work.DATA, () -> {
+            if (gen != generation) return;
+            boolean done = fresh.getAsBoolean();
+            List<Item> saved = read.apply(true);
+            if (!saved.isEmpty()) main.post(() -> fill(gen, r, saved));
+            if (done && !saved.isEmpty()) return;
+            M3Work.run(M3Work.DATA, () -> {
                 if (gen != generation) return;
-                int i = rows.indexOf(r);
-                if (i < 0) return;
-                if (items == null || items.isEmpty()) {
-                    rows.remove(i);
-                    rowsAdapter.notifyItemRemoved(i);
-                } else {
-                    r.items = items;
-                    rowsAdapter.notifyItemChanged(i);
-                    if (heroItem == null || i == 0) maybeFirstHero();
+                List<Item> now = null;
+                try {
+                    now = read.apply(false);
+                } finally {
+                    List<Item> got = now;
+                    main.post(() -> {
+                        if (saved.isEmpty()) fill(gen, r, got);
+                        else if (got != null && !got.isEmpty() && !M3Data.sameTitles(saved, got) && !onRow(r)) fill(gen, r, got);
+                    });
                 }
             });
         });
     }
 
+    /** You are on this row, or the hero shows one of its titles. */
+    private boolean onRow(Row r) {
+        View f = getCurrentFocus();
+        return f instanceof Card && ((Card) f).row == r || heroRow == r && playBtn.isFocused();
+    }
+
+    /** Fills a row that is already in the list; takes it out when it has nothing. */
+    private void load(int gen, Row r, Supplier<List<Item>> load) {
+        M3Work.run(M3Work.DATA, () -> {
+            if (gen != generation) return;
+            List<Item> items = null;
+            try {
+                items = load.get();
+            } finally {                               // also when it failed: no row is left loading for ever
+                List<Item> got = items;
+                main.post(() -> fill(gen, r, got));
+            }
+        });
+    }
+
+    private void fill(int gen, Row r, List<Item> items) {
+        if (gen != generation) return;
+        int i = rows.indexOf(r);
+        if (i < 0) return;
+        if (items == null || items.isEmpty()) {
+            rows.remove(i);
+            rowsAdapter.notifyItemRemoved(i);
+        } else {
+            r.items = items;
+            rowsAdapter.notifyItemChanged(i);
+            if (heroItem == null || i == 0) maybeFirstHero();
+        }
+    }
+
     private void addMany(int gen, String title, int kind, Supplier<List<Row>> load) {
         Row placeholder = new Row(title, kind);
         rows.add(placeholder);
-        io.execute(() -> {
-            List<Row> got = load.get();
-            main.post(() -> {
-                if (gen != generation) return;
-                int i = rows.indexOf(placeholder);
-                if (i < 0) return;
-                rows.remove(i);
-                rows.addAll(i, got);
-                rowsAdapter.notifyDataSetChanged();
-                maybeFirstHero();
-            });
+        M3Work.run(M3Work.DATA, () -> {
+            if (gen != generation) return;
+            List<Row> read = new ArrayList<>();
+            try {
+                read = load.get();
+            } finally {
+                List<Row> got = read;
+                main.post(() -> {
+                    if (gen != generation) return;
+                    int i = rows.indexOf(placeholder);
+                    if (i < 0) return;
+                    rows.remove(i);
+                    rows.addAll(i, got);
+                    rowsAdapter.notifyDataSetChanged();
+                    maybeFirstHero();
+                });
+            }
         });
     }
 
@@ -1563,11 +1632,6 @@ public class M3Home extends Activity {
 
     // ------------------------------------------------------------------ now playing
 
-    /**
-     * Starts Now Playing once the launcher has notification access, granted once over ADB with
-     * cmd notification allow_listener com.gathin.tvhome/com.gathin.tvhome.m3.MediaListener (Android keeps it across
-     * updates). Writing enabled_notification_listeners does not work on Android 14, so the launcher can't grant it.
-     */
     private boolean row(String key) { return M3Data.opt(this, key, true); }
 
     /** The programme playing (or paused) in a Live TV app, as the Live tab's first hero page; null if none. */
@@ -1586,6 +1650,11 @@ public class M3Home extends Activity {
         return it;
     }
 
+    /**
+     * Starts Now Playing once the launcher has notification access, granted once over ADB with
+     * cmd notification allow_listener com.gathin.tvhome/com.gathin.tvhome.m3.MediaListener (Android keeps it across
+     * updates). Writing enabled_notification_listeners does not work on Android 14, so the launcher can't grant it.
+     */
     private void startNowPlaying() {
         if (!nowEnabled) return;                      // switched off in Launcher settings
         if (nowPlaying == null) nowPlaying = new NowPlaying(this, main, np -> onNowPlaying());
@@ -1611,6 +1680,8 @@ public class M3Home extends Activity {
     private void onNowPlaying() {
         NowPlaying np = nowPlaying;
         boolean on = np.active();
+        main.removeCallbacks(mediaTick);
+        main.post(mediaTick);
         String key = on ? "media:" + np.pkg + "|" + np.title + "|" + np.artist + "|" + System.identityHashCode(np.art) : null;
         boolean sameTrack = key != null && key.equals(nowKey);
         nowKey = key;
@@ -1739,7 +1810,7 @@ public class M3Home extends Activity {
      * A channel's hero art: a dark field with the logo on a rounded tile on the right, where Now Playing puts a
      * cover. The field takes a little of the logo's colour so the palette follows the channel.
      */
-    private Bitmap logoCanvas(Bitmap logo) {
+    private Bitmap logoCanvas(Bitmap logo, boolean card) {
         if (logo == null) return null;
         int w = 960, h = full ? 540 : Math.round(960f * HERO_H / ART_W);
         Bitmap out = Bitmap.createBitmap(Math.round(w * K), Math.round(h * K), Bitmap.Config.ARGB_8888);
@@ -1757,7 +1828,18 @@ public class M3Home extends Activity {
         }
         float bw = size * 16f / 9f;
         android.graphics.RectF box = new android.graphics.RectF(right - bw, top, right, top + size);
-        if (M3Images.logoDark(logo)) {               // a dark logo needs a light tile; the rest sit on the field
+        if (card) {
+            android.graphics.BitmapShader sh = new android.graphics.BitmapShader(logo,
+                    android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            float cs = Math.max(bw / logo.getWidth(), size / logo.getHeight());
+            m.setScale(cs, cs);
+            m.postTranslate(box.centerX() - logo.getWidth() * cs / 2, box.centerY() - logo.getHeight() * cs / 2);
+            sh.setLocalMatrix(m);
+            Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            cp.setShader(sh);
+            c.drawRoundRect(box, size * .1f, size * .1f, cp);
+        } else if (M3Images.logoDark(logo)) {        // a dark logo needs a light tile; the rest sit on the field
             Paint tile = new Paint(Paint.ANTI_ALIAS_FLAG);
             tile.setColor(0xFFEDEEF2);
             c.drawRoundRect(box, size * .16f, size * .16f, tile);
@@ -1770,7 +1852,7 @@ public class M3Home extends Activity {
 
     /** Nuvio's Continue watching, shown one title at a time in the hero card. */
     private void loadContinue(int gen, boolean keepPage) {
-        io.execute(() -> {
+        M3Work.run(M3Work.DATA, () -> {
             List<Item> l = M3Data.nuvioContinue(this);
             main.post(() -> {
                 if (gen != generation || tab != 0 || genre != null) return;
@@ -2062,11 +2144,12 @@ public class M3Home extends Activity {
         composedUrl = url;
         boolean seeds = backdropSeeds;
         if (url == null) { compose(null, seeds); return; }
-        if (url.startsWith("logo:")) {                // a channel: its logo on a tile, where a cover would sit
+        if (url.startsWith("logo:") || url.startsWith("card:")) {   // a channel: its logo on a tile, where a cover would sit
+            boolean card = url.startsWith("card:");   // or the whole card its app drew
             M3Images.logoRaw(url.substring(5), u(280), u(160), logo -> {
                 if (!url.equals(backdropUrl)) return;
-                io.execute(() -> {
-                    Bitmap canvas = logoCanvas(logo);
+                M3Work.run(M3Work.HERO, () -> {
+                    Bitmap canvas = logoCanvas(logo, card);
                     main.post(() -> { if (url.equals(backdropUrl)) compose(canvas, seeds); });
                 });
             });
@@ -2074,7 +2157,7 @@ public class M3Home extends Activity {
         }
         if (url.startsWith("media:")) {               // Now Playing: the cover, laid out for the hero
             Bitmap cover = nowPlaying == null ? null : nowPlaying.art;
-            io.execute(() -> {
+            M3Work.run(M3Work.HERO, () -> {
                 Bitmap canvas = mediaCanvas(cover);
                 main.post(() -> { if (url.equals(backdropUrl)) compose(canvas, seeds); });
             });
@@ -2112,7 +2195,8 @@ public class M3Home extends Activity {
     private void compose(Bitmap art, boolean seeds) {
         int gen = ++bgGen;
         String forUrl = composedUrl;
-        io.execute(() -> {
+        M3Work.run(M3Work.HERO, () -> {
+            if (gen != bgGen) return;                 // paged on already
             float h = art == null ? -1 : M3Style.hueOf(art);
             main.post(() -> {
                 if (gen != bgGen) return;
@@ -2122,7 +2206,8 @@ public class M3Home extends Activity {
                     paletteDirty = true;
                 }
                 int surface = M3Style.surface, card = M3Style.surfaceContainer;
-                io.execute(() -> {
+                M3Work.run(M3Work.HERO, () -> {
+                    if (gen != bgGen) return;
                     Bitmap baked = full ? bakeFull(art, surface) : bake(art, card, surface);
                     Runnable show = () -> {
                         if (gen != bgGen) return;
@@ -2166,11 +2251,6 @@ public class M3Home extends Activity {
     }
 
     /**
-     * The hero's artwork area: the artwork cropped to fill it, rounded on the right like the card, and faded to
-     * see-through on its left edge, so the card (and its colour of the moment) shows through it. One picture, so
-     * the GPU draws no scrims or clips at run time.
-     */
-    /**
      * Full-bleed backdrop: the artwork filling the screen (laid out at 960x540 units, drawn at screen pixels), faded to
      * the window colour on the left behind the hero text, at the bottom behind the rows, and lightly at the top
      * behind the top bar. One opaque picture, like bake().
@@ -2209,6 +2289,11 @@ public class M3Home extends Activity {
         return out;
     }
 
+    /**
+     * The hero's artwork area: the artwork cropped to fill it, rounded on the right like the card, and faded to
+     * see-through on its left edge, so the card (and its colour of the moment) shows through it. One picture, so
+     * the GPU draws no scrims or clips at run time.
+     */
     private static Bitmap bake(Bitmap art, int card, int window) {
         int w = 960, h = Math.round(960f * HERO_H / ART_W);
         float rad = 28f * w / ART_W;
@@ -2514,7 +2599,7 @@ public class M3Home extends Activity {
         final TextView title, meta, appLabel, badge;
         final WaveProgress wave;
         final M3Style.RoundOutline outline;
-        private String photoUrl;
+        private volatile String photoUrl;     // the image threads look too, to skip a card that moved on
         private float r;
         private ValueAnimator anim;
         Item item;
@@ -2535,9 +2620,9 @@ public class M3Home extends Activity {
             // Shapes the focus shadow; genre shapes cast none (a box shadow would show behind the lobes).
             setOutlineProvider(kind == M3Data.GENRE || kind == M3Data.CIRCLE ? null : outline);
 
-            photo = new M3Style.RoundImage(radius, false);
+            photo = new M3Style.RoundImage(radius);
             photo.squareBottom = land;
-            strip = new M3Style.RoundImage(radius, false);
+            strip = new M3Style.RoundImage(radius);
             strip.squareTop = true;
             shape = kind == M3Data.GENRE ? new M3Style.ShapeImage(9, .07f, M3Style.primaryContainer) : null;
             picture = new FrameLayout(c);
@@ -2708,6 +2793,13 @@ public class M3Home extends Activity {
             wave.invalidate();
         }
 
+        /** Off the screen, waiting to be another card: lets its picture go. */
+        void unbind() {
+            photoUrl = null;
+            photo.setBitmap(null);
+            if (shape != null) shape.setBitmap(null);
+        }
+
         void bind(Item it, Row rw) {
             item = it;
             row = rw;
@@ -2728,7 +2820,6 @@ public class M3Home extends Activity {
             title.setText(it.title);
             setContentDescription(it.title);
             if (glow != null) {
-                if (it.glow == 0 && it.icon != null) it.glow = M3Motion.glowColor(it.icon, 0xFFE6E6E6);
                 glow.setColor(it.glow != 0 ? it.glow : M3Style.primary);
             }
             if (kind == M3Data.TITLE) {
@@ -2737,15 +2828,16 @@ public class M3Home extends Activity {
                 photoUrl = key;
                 Bitmap ready = titleArt.get(key);
                 photo.setBitmap(ready);
-                if (ready == null) titleCard(it, w, h, key, b -> { if (key.equals(photoUrl)) photo.setBitmap(b); });
+                if (ready == null) titleCard(it, w, h, key, () -> key.equals(photoUrl), b -> { if (key.equals(photoUrl)) photo.setBitmap(b); });
             } else if (kind == M3Data.LAND || kind == M3Data.CONTINUE) {
                 if (kind == M3Data.CONTINUE) {
-                    meta.setText(it.subtitle != null ? it.subtitle : "Nuvio");
-                    badge.setText(it.meta);
-                    badge.setVisibility(it.meta != null ? VISIBLE : GONE);
+                    meta.setText(it.subtitle != null ? it.subtitle : it.cardTitle != null ? it.cardText : "Nuvio");
+                    badge.setText(it.cardTitle == null ? it.meta : null);
+                    badge.setVisibility(it.meta != null && it.cardTitle == null ? VISIBLE : GONE);
                 } else {
-                    meta.setText(it.meta);
+                    meta.setText(it.cardTitle != null ? it.cardText : it.meta);
                 }
+                if (it.cardTitle != null) title.setText(it.cardTitle);     // its picture already has the title
                 wave.setVisibility(it.progress > 0 ? VISIBLE : GONE);
                 wave.progress = Math.max(0, it.progress);
                 int pw = getLayoutParams().width, ph = Math.round(pw * 9f / 16f);
@@ -2815,7 +2907,7 @@ public class M3Home extends Activity {
             String url = M3Images.sized(src, w);
             photoUrl = url;
             to.accept(null);
-            if (url != null) M3Images.load(url, w, h, b -> { if (url.equals(photoUrl)) to.accept(b); });
+            if (url != null) M3Images.load(url, w, h, () -> url.equals(photoUrl), b -> { if (url.equals(photoUrl)) to.accept(b); });
         }
     }
 
@@ -2881,11 +2973,13 @@ public class M3Home extends Activity {
      * Draws a title card once, off the main thread: the artwork cropped to fill, a dark fade at the bottom left,
      * and the title's logo there (or its name in display type when the catalog has no logo).
      */
-    private void titleCard(Item it, int w, int h, String key, java.util.function.Consumer<Bitmap> done) {
+    private void titleCard(Item it, int w, int h, String key, java.util.function.BooleanSupplier wanted,
+                           java.util.function.Consumer<Bitmap> done) {
         int fill = M3Style.surfaceHigh;
-        M3Images.loadOrNull(M3Images.sized(it.wide, w), w, h, art -> {
+        M3Images.loadOrNull(M3Images.sized(it.wide, w), w, h, wanted, art -> {
             String logo = it.logo == null ? null : it.logo.replaceFirst("/t/p/[a-z0-9]+/", "/t/p/w300/");
-            M3Images.loadOrNull(logo, Math.round(w * .6f), Math.round(h * .4f), mark -> io.execute(() -> {
+            M3Images.loadOrNull(logo, Math.round(w * .6f), Math.round(h * .4f), wanted, mark -> M3Work.run(M3Work.IMAGES, () -> {
+                if (!wanted.getAsBoolean()) return;
                 Bitmap out = drawTitleCard(art, mark, it.title, w, h, fill);
                 main.post(() -> {
                     titleArt.put(key, out);
@@ -2973,6 +3067,8 @@ public class M3Home extends Activity {
         @Override public void onBindViewHolder(@NonNull RecyclerView.ViewHolder h, int pos) {
             ((Card) h.itemView).bind(row.items == null ? null : row.items.get(pos), row);
         }
+
+        @Override public void onViewRecycled(@NonNull RecyclerView.ViewHolder h) { ((Card) h.itemView).unbind(); }
     }
 
     /**

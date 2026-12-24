@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What M3 Home leaves out of cleanyourtv's launcher, in both of its builds: the old Home and its own settings screens.
+     Nothing in M3 Home opens them, any app could open the old Home, and without them R8 drops their code and pictures.
+     Their source stays in src/main so that changes from cleanyourtv still merge. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity android:name="com.gathin.tvhome.MainActivity" tools:node="remove" />
+        <activity android:name="com.gathin.tvhome.LauncherSettingsActivity" tools:node="remove" />
+        <activity android:name="com.gathin.tvhome.HomeSettingsActivity" tools:node="remove" />
+        <activity android:name="com.gathin.tvhome.QuickSettingsActivity" tools:node="remove" />
+    </application>
+</manifest>

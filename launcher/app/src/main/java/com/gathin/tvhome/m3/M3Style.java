@@ -99,7 +99,7 @@ public final class M3Style {
 
     // ---------- type ----------
     private static android.content.res.AssetManager assets;
-    private static final java.util.HashMap<Integer, Typeface> flexCache = new java.util.HashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, Typeface> flexCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Roboto Flex at a weight (400-1000) and width (75-151), the M3 Expressive type. The font in assets is
@@ -119,21 +119,6 @@ public final class M3Style {
                 : Typeface.DEFAULT_BOLD;
         flexCache.put(key, t);
         return t;
-    }
-
-    public static Typeface display() {
-        return Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.SANS_SERIF, 900, false)
-                : Typeface.create("sans-serif-black", Typeface.NORMAL);
-    }
-
-    public static Typeface title() {
-        return Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.SANS_SERIF, 700, false)
-                : Typeface.create("sans-serif-medium", Typeface.BOLD);
-    }
-
-    public static Typeface body() {
-        return Build.VERSION.SDK_INT >= 28 ? Typeface.create(Typeface.SANS_SERIF, 500, false)
-                : Typeface.create("sans-serif-medium", Typeface.NORMAL);
     }
 
     // ---------- shapes ----------
@@ -243,16 +228,14 @@ public final class M3Style {
     }
 
     /**
-     * A picture painted straight into a rounded rectangle with a BitmapShader (centre-cropped), plus an optional
-     * bottom shade. Replaces clipToOutline on cards: one draw call, no clip, and the radius can still morph.
+     * A picture painted straight into a rounded rectangle with a BitmapShader (centre-cropped).
+     * Replaces clipToOutline on cards: one draw call, no clip, and the radius can still morph.
      */
     public static final class RoundImage extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint shadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.RectF rect = new android.graphics.RectF();
         private final android.graphics.Matrix matrix = new android.graphics.Matrix();
-        private final boolean shade;
         /** Square bottom corners: the picture sits flush on top of a card's info area. */
         public boolean squareBottom;
         /** Square top corners: an info strip sitting flush under a picture. */
@@ -261,10 +244,7 @@ public final class M3Style {
         private android.graphics.BitmapShader shader;
         public float radius;
 
-        public RoundImage(float radius, boolean shade) {
-            this.radius = radius;
-            this.shade = shade;
-        }
+        public RoundImage(float radius) { this.radius = radius; }
 
         public void setFill(int color) { fill.setColor(color); invalidateSelf(); }
         public void setRadius(float r) { radius = r; invalidateSelf(); }
@@ -281,8 +261,6 @@ public final class M3Style {
         @Override protected void onBoundsChange(Rect b) {
             rect.set(b);
             fit();
-            if (shade) shadePaint.setShader(new android.graphics.LinearGradient(0, b.top + b.height() * .45f, 0, b.bottom,
-                    0x00000000, 0xCC000000, android.graphics.Shader.TileMode.CLAMP));
         }
 
         private void fit() {
@@ -298,7 +276,6 @@ public final class M3Style {
             c.drawRoundRect(rect, radius, radius, p);
             if (squareBottom) c.drawRect(rect.left, rect.centerY(), rect.right, rect.bottom, p);
             if (squareTop) c.drawRect(rect.left, rect.top, rect.right, rect.centerY(), p);
-            if (shade && shader != null) c.drawRoundRect(rect, radius, radius, shadePaint);
         }
 
         @Override public void setAlpha(int a) { paint.setAlpha(a); fill.setAlpha(a); }
