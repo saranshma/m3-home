@@ -84,6 +84,8 @@ public final class M3Data {
         public Intent play, details, trailer;   // the hero's button group
         public Drawable icon;
         public boolean banner;
+        /** An app: the colour its focus glows in, worked out from its icon the first time it shows (0: not yet). */
+        public int glow;
         public String action;                   // in-launcher actions: "apps" (open the Apps tab), "genre"
         public boolean channelLogo;             // wide is a channel logo: fit on a tile, never cropped
         public String chip, playLabel;          // the hero's chip and Play button, when not the defaults

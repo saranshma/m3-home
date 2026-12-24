@@ -25,7 +25,8 @@ movie or show and it opens there, with the sources you've set up yourself.
 - **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on, including the
   rows you added yourself.
 - **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV also gives a Recent channels row.
-- **Your apps** are the ones you choose, in your order, as wide banners or round icons.
+- **Your apps** are the ones you choose, in your order, as wide banners or round icons. The one
+  you're on glows softly in its own colour.
 - **YouTube subscriptions** appear as a row of videos.
 - **Now Playing** shows what Spotify and other apps are playing, with play, pause and next.
 - **Quick settings** open from the gear on Home and the remote's Settings button, over any app: volume, what's playing,

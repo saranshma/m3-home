@@ -125,7 +125,9 @@ public class M3Home extends Activity {
     private String nuvioSeen;                         // the Nuvio in use at the last check
     private final List<TabView> tabViews = new ArrayList<>();
     private final List<IconButton> iconButtons = new ArrayList<>();
-    private LinearLayout tabBar, heroButtons;
+    private LinearLayout heroButtons;
+    private M3Motion.SlidingBar tabBar;
+    private LinearLayout heroText;
     /** The title's logo, in the title's place when it has one. */
     private android.widget.ImageView heroLogo;
     private boolean logosOn;
@@ -511,7 +513,8 @@ public class M3Home extends Activity {
         top.addView(inputsBtn, new LinearLayout.LayoutParams(u(40), u(40)));
 
         // Coming up from the content, focus lands on the current tab, never a neighbour (that would switch tabs).
-        tabBar = new LinearLayout(this) {
+        tabBar = new M3Motion.SlidingBar(this) {
+            @Override void moved(View t) { ((TabView) t).tint(); }
             @Override public void addFocusables(java.util.ArrayList<View> views, int direction, int mode) {
                 View f = getCurrentFocus();
                 boolean fromOutside = f == null || !(f instanceof TabView);
@@ -562,6 +565,7 @@ public class M3Home extends Activity {
 
         // Hero text, inside the card on the left: follows focus.
         LinearLayout hero = new LinearLayout(this);
+        heroText = hero;
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setClipChildren(false);
         hero.setClipToPadding(false);
@@ -1150,6 +1154,7 @@ public class M3Home extends Activity {
     private void applyPalette() {
         tabBar.setBackground(M3Style.round(M3Style.surfaceHigh, 99));
         for (TabView t : tabViews) t.paint();
+        tabBar.invalidate();
         for (IconButton b : iconButtons) b.paint();
         playBtn.paint();
         holdHint.setTextColor(M3Style.onSurfaceVar);
@@ -1171,6 +1176,11 @@ public class M3Home extends Activity {
 
     private void selectTab(int t, boolean force) {
         if (t == tab && !force && lastBuild > 0 && genre == null) return;
+        if (t != tab || genre != null) {              // the new page's rows ease in
+            rowsRv.animate().cancel();
+            rowsRv.setAlpha(0f);
+            rowsRv.animate().alpha(1f).setStartDelay(60).setDuration(320).setInterpolator(M3Motion.EASE).start();
+        }
         tab = t;
         genre = null;
         showSearchUi(false);
@@ -1864,6 +1874,7 @@ public class M3Home extends Activity {
         // The title, its details and the page dots change with the artwork, not before it: they wait for the
         // new picture's cross-fade (showBackground()), or at most TEXT_WAIT_MS when the picture is slow.
         Runnable text = () -> {
+            dissolveText();
             applyHeroText(it.title, c, it.description, it.meta != null ? it.meta : it.subtitle);
             showLogo(logoBmp, it.title);
             if (heroItem == it) setHeroButtons(it);
@@ -1890,6 +1901,36 @@ public class M3Home extends Activity {
         if (url != null || row == null || !M3Data.isApp(row.kind)) {
             main.removeCallbacks(heroBackdrop);
             main.postDelayed(heroBackdrop, 280);   // wait for focus to settle before fetching a big picture
+        }
+    }
+
+    /** Leaves a picture of the title and its details in their place to fade out, while the next ones fade in over it. */
+    private void dissolveText() {
+        View block = heroText;
+        int h = heroDesc.getBottom();
+        if (block.getWidth() == 0 || h <= 0 || heroChip.getVisibility() != View.VISIBLE) return;
+        Bitmap was;
+        try {
+            was = Bitmap.createBitmap(block.getWidth(), h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(was);
+            c.clipRect(0, 0, block.getWidth(), h);
+            block.draw(c);
+        } catch (IllegalArgumentException | OutOfMemoryError e) { return; }   // it just changes, as before
+        android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(getResources(), was);
+        d.setBounds(0, 0, block.getWidth(), h);
+        block.getOverlay().clear();
+        block.getOverlay().add(d);
+        ValueAnimator out = ValueAnimator.ofInt(255, 0);
+        out.setDuration(220);
+        out.addUpdateListener(a -> d.setAlpha((int) a.getAnimatedValue()));
+        out.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) { block.getOverlay().remove(d); }
+        });
+        out.start();
+        for (View v : new View[]{heroChip, heroMetaRow, heroDesc}) {
+            v.animate().cancel();
+            v.setAlpha(0f);
+            v.animate().alpha(1f).setDuration(300).start();
         }
     }
 
@@ -2208,15 +2249,9 @@ public class M3Home extends Activity {
 
     private void showBackground(Bitmap baked) {
         View bg = full ? fullBg : this.bg;
-        Drawable next = new android.graphics.drawable.BitmapDrawable(getResources(), baked);
-        Drawable cur = bg.getBackground();
-        if (cur == null) { bg.setBackground(next); return; }
-        if (cur instanceof android.graphics.drawable.TransitionDrawable)
-            cur = ((android.graphics.drawable.TransitionDrawable) cur).getDrawable(1);
-        android.graphics.drawable.TransitionDrawable t = new android.graphics.drawable.TransitionDrawable(new Drawable[]{cur, next});
-        t.setCrossFadeEnabled(true);
-        bg.setBackground(t);
-        t.startTransition(320);
+        M3Motion.Dissolve next = new M3Motion.Dissolve(baked, bg.getBackground(), !full, u(28));
+        bg.setBackground(next);
+        next.start();
     }
 
     /** OK on a card or Play: in-launcher actions first, else the item's intent. */
@@ -2271,6 +2306,7 @@ public class M3Home extends Activity {
     private final class TabView extends TextView {
         final int index;
         private final Runnable switchTo;
+        private final android.text.TextPaint wide = new android.text.TextPaint();
 
         TabView(Context c, int index) {
             super(c);
@@ -2293,11 +2329,28 @@ public class M3Home extends Activity {
             paint();
         }
 
+        /** Moves the highlight here if this is its tab, and takes on the colours. */
         void paint() {
             boolean sel = index == tab, foc = isFocused();
-            setBackground(foc ? M3Style.round(M3Style.onSurface, 99) : sel ? M3Style.round(M3Style.secondaryContainer, 99) : null);
-            setTextColor(foc ? M3Style.surface : sel ? M3Style.onSecondaryContainer : M3Style.withAlpha(M3Style.onSurface, .92f));
-            setTypeface(M3Style.flex(sel || foc ? 780 : 640, 100));
+            if (foc || sel && !(getCurrentFocus() instanceof TabView)) tabBar.moveTo(this, foc);
+            tint();
+        }
+
+        /** The text's colour, by how much of the highlight is behind it. */
+        void tint() {
+            float in = tabBar.cover(this);
+            int on = androidx.core.graphics.ColorUtils.blendARGB(M3Style.onSecondaryContainer, M3Style.surface, tabBar.focus());
+            setTextColor(androidx.core.graphics.ColorUtils.blendARGB(M3Style.withAlpha(M3Style.onSurface, .92f), on, in));
+            setTypeface(M3Style.flex(in > .5f ? 780 : 640, 100));
+        }
+
+        /** As wide as its bolder, highlighted self, so nothing shifts when the highlight arrives. */
+        @Override protected void onMeasure(int w, int h) {
+            setMinWidth(0);
+            wide.set(getPaint());
+            wide.setTypeface(M3Style.flex(780, 100));
+            setMinWidth((int) Math.ceil(wide.measureText(getText().toString())) + getPaddingLeft() + getPaddingRight());
+            super.onMeasure(w, h);
         }
     }
 
@@ -2450,6 +2503,8 @@ public class M3Home extends Activity {
         final GradientDrawable tile = new GradientDrawable();
         final M3Style.Ring ring = new M3Style.Ring(u(3));
         final M3Style.RoundImage photo, strip;
+        /** Apps: what shows their focus, in the icon's own colour. */
+        private M3Motion.Glow glow;
         M3Style.ShapeImage shape;
         private M3Style.PolarShape allShape;
         private Drawable allIcon;
@@ -2561,13 +2616,20 @@ public class M3Home extends Activity {
                 box.addView(appLabel, lp);
             }
             ring.radius = kind == M3Data.CIRCLE ? u(36) : radius;
+            if (kind == M3Data.CIRCLE || kind == M3Data.APP) {
+                boolean round = kind == M3Data.CIRCLE;
+                glow = round ? new M3Motion.Glow(u(72), u(72), u(36), u(28)) : new M3Motion.Glow(s[0], s[1], u(12), u(28));
+                glow.on(this);
+                setWillNotDraw(false);                 // a circle has no background, and draw() would be skipped
+            }
             if (kind == M3Data.CIRCLE) picture.setForeground(ring);
             else if (kind != M3Data.GENRE) setForeground(ring);
 
             setOnFocusChangeListener((v, has) -> {
                 M3Style.springScale(this, has ? focusScale() : 1f);
-                setTranslationZ(has ? u(8) : 0);
+                setTranslationZ(has && glow == null ? u(8) : has ? 1 : 0);   // a glow, not a shadow, but still in front
                 paint(has);
+                if (glow != null) glow.show(has);
                 if (kind == M3Data.GENRE) {
                     float a0 = shape.amp, r0 = shape.rotation, base = SHAPES[shapeIndex()][1];
                     float a1 = has ? base * 1.7f : base, r1 = has ? 360f / SHAPES[shapeIndex()][0] / 2 : 0;
@@ -2575,7 +2637,7 @@ public class M3Home extends Activity {
                         float t = (float) a.getAnimatedValue();
                         shape.set(a0 + (a1 - a0) * t, r0 + (r1 - r0) * t);
                     });
-                } else if (!M3Data.isApp(kind)) {      // apps keep their shape: the ring and the size show the focus
+                } else if (!M3Data.isApp(kind)) {      // apps keep their shape: the glow and the size show the focus
                     float from = r, to = has ? radius * .55f : radius;
                     anim = morph(anim, from, to, a -> {
                         r = (float) a.getAnimatedValue();
@@ -2599,6 +2661,18 @@ public class M3Home extends Activity {
             });
         }
 
+        /** The glow, behind everything else in the card. */
+        @Override public void draw(Canvas c) {
+            if (glow != null) {
+                boolean round = kind == M3Data.CIRCLE;
+                glow.setBounds(round ? picture.getLeft() : 0, 0, round ? picture.getRight() : getWidth(), round ? picture.getBottom() : getHeight());
+                glow.draw(c);
+            }
+            super.draw(c);
+        }
+
+        @Override protected boolean verifyDrawable(@NonNull Drawable d) { return d == glow || super.verifyDrawable(d); }
+
         float focusScale() { return kind == M3Data.GENRE ? 1.12f : M3Data.isApp(kind) ? 1.1f : 1.07f; }
 
         private void tileRadius(float r) {
@@ -2614,7 +2688,8 @@ public class M3Home extends Activity {
 
         /** Colours for the current scheme and focus state. */
         void paint(boolean focused) {
-            ring.set(focused, M3Style.primary, u(2.5f));
+            ring.set(focused && glow == null, M3Style.primary, u(2.5f));   // apps glow; a ring there means moving
+            if (glow != null && (item == null || item.icon == null)) glow.setColor(M3Style.primary);
             boolean all = item != null && item.action != null;
             int tc = kind == M3Data.FEATURE || all ? M3Style.primaryContainer : M3Data.isApp(kind) ? M3Style.surfaceHighest : M3Style.surfaceHigh;
             if (allShape != null) {
@@ -2652,6 +2727,10 @@ public class M3Home extends Activity {
             }
             title.setText(it.title);
             setContentDescription(it.title);
+            if (glow != null) {
+                if (it.glow == 0 && it.icon != null) it.glow = M3Motion.glowColor(it.icon, 0xFFE6E6E6);
+                glow.setColor(it.glow != 0 ? it.glow : M3Style.primary);
+            }
             if (kind == M3Data.TITLE) {
                 int w = getLayoutParams().width, h = getLayoutParams().height;
                 String key = it.wide + "|" + it.logo + "|" + w;
