@@ -85,7 +85,7 @@ public final class M3SettingsMenu extends Activity {
         list.addView(head);
         addRow(a, list, R.drawable.m3_ic_settings, "System settings", null,
                 () -> open.accept(InputNamesBridge.systemSettings(a)));
-        addRow(a, list, R.drawable.m3_ic_tune, "Launcher settings", null,
+        addRow(a, list, R.drawable.m3_ic_tune, "Launcher settings", M3Update.available(a) != null ? "Update available" : null,
                 () -> open.accept(new Intent(a, M3Settings.class)));
         return list;
     }

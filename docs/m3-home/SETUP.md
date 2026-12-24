@@ -159,13 +159,14 @@ doesn't read your notifications.
 
 The first row of For you shows the apps you choose. To change it, any of these work:
 
-- Go to the end of the row and open **Choose apps**, then switch apps on or off.
+- Hold OK on any app in the row and pick **Choose apps**, then switch apps on or off.
 - On the Apps tab, hold OK on an app and choose **Add to For you**. On either tab, **Remove from For you** takes it off.
 - Launcher settings > For you rows > **Your apps**.
 
 To change the order, hold OK on an app in the row and choose **Move**. The row and the Apps tab each keep their own order.
 
-For round icons with names instead of banners, choose Launcher settings > App icons > **Circles**.
+For round icons with names in this row instead of banners, choose Launcher settings > App icons on For you >
+**Circles**. The Apps tab keeps its banners.
 
 ### Weather
 
@@ -175,8 +176,12 @@ off until you do. The weather comes from [Open-Meteo.com](https://open-meteo.com
 
 ### Updates
 
-Launcher settings > About > **Check for updates** looks for a newer version on GitHub, downloads it and opens Android's
-installer. The first time, Android may ask you to allow M3 Home to install apps. M3 Home never checks by itself. If the
+M3 Home looks for a newer version on GitHub once a day while Home is on screen. When there is one, the gear gets a small
+dot, and Launcher settings starts with the update. To turn this off, use Launcher settings > About > **Check
+automatically**.
+
+Launcher settings > About > **Check for updates** looks straight away, and can download the update and open Android's
+installer. The first time, Android may ask you to allow M3 Home to install apps. Nothing is downloaded until you ask. If the
 Home button stops working after an update, turn the helper on again. A copy you built for your own remote only tells you
 that there is a new version; update it from the computer.
 

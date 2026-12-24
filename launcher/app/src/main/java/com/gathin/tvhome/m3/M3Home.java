@@ -222,6 +222,12 @@ public class M3Home extends Activity {
                 main.post(M3Home.this::paintWeather);
             });
             paintWeather();
+            // A newer M3 Home, looked for once a day: only a dot on the gear.
+            if (M3Update.due(M3Home.this)) io.execute(() -> {
+                M3Update.look(getApplicationContext());
+                main.post(M3Home.this::paintUpdate);
+            });
+            paintUpdate();
             main.postDelayed(this, 30_000);
         }
     };
@@ -681,6 +687,13 @@ public class M3Home extends Activity {
         paintWeather();
     }
 
+    private void paintUpdate() {
+        IconButton gear = iconButtons.get(iconButtons.size() - 1);
+        boolean there = M3Update.available(this) != null;
+        gear.setBadge(there);
+        gear.setContentDescription(there ? "Settings, update available" : "Settings");
+    }
+
     private void paintWeather() {
         String now = M3Weather.label(this);
         weather.setVisibility(now == null ? View.GONE : View.VISIBLE);
@@ -716,6 +729,11 @@ public class M3Home extends Activity {
 
     /** On For you itself, whose apps row has its own list and order (not a genre's page or search). */
     private boolean onForYou() { return tab == 0 && genre == null; }
+
+    /** The list of every app with a switch: what For you's row shows. */
+    private void chooseApps() {
+        launch(new Intent(this, M3Settings.class).putExtra(M3Settings.EXTRA_HOME_APPS, true));
+    }
 
     private void addToForYou(Item it) {
         List<String> l = M3Data.homeApps(this);
@@ -761,6 +779,7 @@ public class M3Home extends Activity {
         addMenuRow(list, R.drawable.m3_ic_move, "Move", null, () -> startMove(card));
         if (M3Data.homeApps(this).contains(pkg)) addMenuRow(list, R.drawable.m3_ic_remove, "Remove from For you", null, () -> removeFromForYou(card));
         else addMenuRow(list, R.drawable.m3_ic_add, "Add to For you", null, () -> addToForYou(it));
+        if (onForYou()) addMenuRow(list, R.drawable.m3_ic_apps, "Choose apps", null, this::chooseApps);
         boolean fixed = builtIn;
         addMenuRow(list, R.drawable.m3_ic_delete, "Uninstall", fixed ? "Built in" : null, () -> {
             if (fixed) {
@@ -1162,8 +1181,9 @@ public class M3Home extends Activity {
                 continueRow.items = null;
                 heroPage = 0;
                 loadContinue(gen, false);
-                add(gen, "Your apps", M3Data.appKind(this), () -> {
-                    List<Item> all = M3Data.apps(this), l = new ArrayList<>();
+                int look = M3Data.homeAppKind(this);
+                add(gen, "Your apps", look, () -> {
+                    List<Item> all = M3Data.apps(this, look == M3Data.CIRCLE), l = new ArrayList<>();
                     for (String pkg : M3Data.homeApps(this))
                         for (Item it : all) if (pkg.equals(it.subtitle)) { l.add(it); break; }
                     Item more = new Item();
@@ -1172,13 +1192,8 @@ public class M3Home extends Activity {
                     more.description = "Every app on this TV.";
                     more.action = "apps";
                     l.add(more);
-                    Item choose = new Item();
-                    choose.title = "Choose apps";
-                    choose.description = "Pick the apps in this row.";
-                    choose.action = "home_apps";
-                    l.add(choose);
                     return l;
-                });
+                }).note = "Hold OK to change";
                 if (xp) {                             // each can be hidden in Launcher settings
                     if (row("row_movies")) add(gen, "For you · Movies", M3Data.TITLE, () -> M3Data.xperience(this, "movie", "recs_movies_for_you")).note = "Picked by Xperience";
                     if (row("row_shows")) add(gen, "For you · Shows", M3Data.TITLE, () -> M3Data.xperience(this, "series", "recs_series_for_you")).note = "Picked by Xperience";
@@ -1228,14 +1243,13 @@ public class M3Home extends Activity {
                 break;
             }
             default:
-                int kind = M3Data.appKind(this), across = kind == M3Data.CIRCLE ? 8 : 6;
-                addMany(gen, "Apps", kind, () -> {
+                addMany(gen, "Apps", M3Data.APP, () -> {
                     List<Item> all = M3Data.apps(this);
                     List<Row> out = new ArrayList<>();
-                    for (int i = 0; i < all.size(); i += across) {
-                        Row r = new Row(i == 0 ? "All apps" : "", kind);
+                    for (int i = 0; i < all.size(); i += 6) {
+                        Row r = new Row(i == 0 ? "All apps" : "", M3Data.APP);
                         if (i == 0) r.note = "Hold OK on an app to move it or add it to For you";
-                        r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + across)));
+                        r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + 6)));
                         out.add(r);
                     }
                     return out;
@@ -1438,7 +1452,7 @@ public class M3Home extends Activity {
         lastQuery = q;
         int gen = beginRows();
         if (q.length() >= 2) {
-            add(gen, "Apps", M3Data.appKind(this), () -> M3Data.searchApps(this, q));
+            add(gen, "Apps", M3Data.APP, () -> M3Data.searchApps(this, q));
             add(gen, "Movies", M3Data.TITLE, () -> M3Data.search(this, "movie", q));
             add(gen, "Shows", M3Data.TITLE, () -> M3Data.search(this, "series", q));
         }
@@ -2223,10 +2237,6 @@ public class M3Home extends Activity {
 
     /** OK on a card or Play: in-launcher actions first, else the item's intent. */
     private void open(Item it, Intent i) {
-        if ("home_apps".equals(it.action)) {
-            launch(new Intent(this, M3Settings.class).putExtra(M3Settings.EXTRA_HOME_APPS, true));
-            return;
-        }
         if ("apps".equals(it.action)) { selectTab(APPS_TAB, true); tabViews.get(APPS_TAB).requestFocus(); return; }
         if ("genre".equals(it.action)) { openGenre(it); return; }
         if (i != null) launch(i);
@@ -2323,6 +2333,26 @@ public class M3Home extends Activity {
             if (res == icRes) return;
             icRes = res;
             setImageDrawable(icon(res));
+        }
+
+        private boolean badge;
+        private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        /** A small dot at the top right, as Material badges an icon. */
+        void setBadge(boolean on) {
+            if (badge == on) return;
+            badge = on;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            super.onDraw(c);
+            if (!badge) return;
+            float x = getWidth() * .84f, y = getHeight() * .16f;
+            dot.setColor(M3Style.surface);                // a gap round it, so it reads on any colour
+            c.drawCircle(x, y, u(6), dot);
+            dot.setColor(M3Style.tertiary);
+            c.drawCircle(x, y, u(4.5f), dot);
         }
 
         IconButton(Context c, int icon) {
@@ -2577,7 +2607,9 @@ public class M3Home extends Activity {
             });
             setOnClickListener(v -> { if (item != null) open(item, item.intent); });
             if (M3Data.isApp(kind)) setOnLongClickListener(v -> {
-                if (item == null || item.action != null || item.subtitle == null || moving != null) return false;
+                if (item == null || moving != null) return false;
+                if ("apps".equals(item.action) && onForYou()) { chooseApps(); return true; }   // the row's last tile
+                if (item.action != null || item.subtitle == null) return false;
                 showAppMenu(this);
                 return true;
             });
@@ -2671,7 +2703,7 @@ public class M3Home extends Activity {
                 int size = getLayoutParams().width;
                 loadPicture(it.wide, size, size, b -> { if (shape == fresh) fresh.setBitmap(b); });
             } else if (kind == M3Data.CIRCLE) {
-                appImage.setImageDrawable(it.icon != null ? it.icon : cookie(it, 44));
+                appImage.setImageDrawable(it.icon != null ? it.icon : cookie(44));
                 appImage.setImageTintList(null);
                 appImage.setScaleType(it.icon != null ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER);
             } else {
@@ -2685,8 +2717,8 @@ public class M3Home extends Activity {
                     appImage.setPadding(p, banner ? 0 : u(6), p, banner ? 0 : u(kind == M3Data.FEATURE ? 50 : 22));
                     appLabel.setText(banner ? null : it.title);     // a banner already names the app
                     appLabel.setGravity(Gravity.START);
-                } else {                               // "All apps" and "Choose apps": a cookie on the tonal tile
-                    appImage.setImageDrawable(cookie(it, 32));
+                } else {                               // "All apps": a cookie on the tonal tile
+                    appImage.setImageDrawable(cookie(32));
                     appImage.setImageTintList(null);
                     appImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
                     appImage.setPadding(0, u(9), 0, u(29));
@@ -2704,10 +2736,10 @@ public class M3Home extends Activity {
             }
         }
 
-        /** The cookie with a sign in it, for the two tiles that aren't apps. */
-        private Drawable cookie(Item it, int size) {
+        /** The cookie with the grid in it, for the tile that isn't an app. */
+        private Drawable cookie(int size) {
             allShape = new M3Style.PolarShape(M3Style.primary, 9, .07f);
-            allIcon = icon("apps".equals(it.action) ? R.drawable.m3_ic_apps : R.drawable.m3_ic_add);
+            allIcon = icon(R.drawable.m3_ic_apps);
             allIcon.setTint(M3Style.onPrimary);
             android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new Drawable[]{
                     allShape, new android.graphics.drawable.InsetDrawable(allIcon, u(size * .22f))});

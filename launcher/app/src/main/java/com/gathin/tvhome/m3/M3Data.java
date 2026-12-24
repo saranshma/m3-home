@@ -106,8 +106,8 @@ public final class M3Data {
 
     static boolean isApp(int kind) { return kind == APP || kind == CIRCLE; }
 
-    /** How apps are drawn: wide banners, or round icons. */
-    static int appKind(Context c) { return opt(c, "circle_apps", false) ? CIRCLE : APP; }
+    /** How For you's row draws its apps: wide banners, or round icons. The Apps tab and search keep banners. */
+    static int homeAppKind(Context c) { return opt(c, "circle_apps", false) ? CIRCLE : APP; }
 
     static boolean demo(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DEMO, false);
@@ -661,11 +661,13 @@ public final class M3Data {
     // ---------------- apps ----------------
 
     /** Installed TV apps as landscape banners, your sources first. */
-    public static List<Item> apps(Context c) {
+    public static List<Item> apps(Context c) { return apps(c, false); }
+
+    /** circles: with round icons for For you's row, instead of banners. */
+    static List<Item> apps(Context c, boolean circles) {
         PackageManager pm = c.getPackageManager();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         List<Item> out = new ArrayList<>();
-        boolean circles = appKind(c) == CIRCLE;
         for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
             ActivityInfo a = ri.activityInfo;
             if (c.getPackageName().equals(a.packageName)) continue;

@@ -31,8 +31,9 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /**
- * Updates from M3 Home's GitHub releases. Only runs when the person asks in Launcher settings: nothing checks by
- * itself, and the request says nothing about the TV. The download is checked against the SHA-256 GitHub lists, and
+ * Updates from M3 Home's GitHub releases. Home looks once a day while it's on screen (a switch in Launcher settings)
+ * and only puts a dot on the gear; nothing is downloaded until the person asks. The request says nothing about the
+ * TV. The download is checked against the SHA-256 GitHub lists, and
  * Android's own installer asks before it installs and refuses an APK signed with another key.
  */
 final class M3Update {
@@ -40,7 +41,45 @@ final class M3Update {
     private static final String TAG_PREFIX = "m3-home-v", ASSET = "m3-home.apk";
     private static final long MAX_APK = 50L * 1024 * 1024;
 
+    private static final long DAY_MS = 24 * 60 * 60_000L, RETRY_MS = 60 * 60_000L;
+    /** When Home last tried, so a TV without internet doesn't ask at every tick. */
+    private static volatile long tried;
+
     private M3Update() { }
+
+    static boolean auto(Context c) { return M3Data.opt(c, "update_auto", true); }
+
+    /** Whether Home should look now. */
+    static boolean due(Context c) {
+        return auto(c) && due(System.currentTimeMillis(), prefs(c).getLong("update_checked", 0), tried);
+    }
+
+    /** Once a day, and an hour after a try that failed. A clock set back counts as due. */
+    static boolean due(long now, long checked, long tried) {
+        return Math.abs(now - checked) > DAY_MS && Math.abs(now - tried) > RETRY_MS;
+    }
+
+    /** Off the main thread: looks, and remembers the answer for available(). */
+    static void look(Context c) {
+        tried = System.currentTimeMillis();
+        try {
+            remember(c, latest());
+        } catch (IOException | JSONException | RuntimeException ignored) { }    // offline: the next try
+    }
+
+    static void remember(Context c, Release r) {
+        prefs(c).edit().putString("update_version", r.version).putLong("update_checked", System.currentTimeMillis()).apply();
+    }
+
+    /** The newer version found by the last look, or null: none, or looking by itself is off. */
+    static String available(Context c) {
+        String seen = prefs(c).getString("update_version", "");
+        return auto(c) && newer(seen, installed(c)) ? seen : null;
+    }
+
+    private static android.content.SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(M3Data.PREFS, Context.MODE_PRIVATE);
+    }
 
     /** The newest release. url and sha256 are empty when it can't be downloaded from here. */
     static final class Release {

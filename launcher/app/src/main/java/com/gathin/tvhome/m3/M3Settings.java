@@ -209,6 +209,11 @@ public class M3Settings extends Activity {
         clear(MAIN, "Launcher\nsettings", "How Home looks and what it shows. Changes are saved straight away and "
                 + "Home updates when you go back to it.");
 
+        String update = M3Update.available(this);
+        if (update != null) {                         // what the dot on the gear is about, so it comes first
+            section("Update");
+            updateRow("Version " + update + " is out", "OK to see it");
+        }
         section("Look");
         boolean fullDef = getResources().getBoolean(R.bool.m3_hero_full_bleed);
         choice(R.drawable.m3_ic_movie, "Top of Home", "Full-screen backdrop: the artwork fills the screen and fades "
@@ -235,8 +240,8 @@ public class M3Settings extends Activity {
         toggle(R.drawable.m3_ic_movie, "Show artwork", "Shows you're watching appear with the show's own artwork. "
                 + "Off, or when a show has none: a picture from the episode.", "show_art", true);
 
-        choice(R.drawable.m3_ic_apps, "App icons", "Banners: each app's wide picture. Circles: round icons with the "
-                        + "name under them, as on Google TV's own home.", new String[]{"Banners", "Circles"},
+        choice(R.drawable.m3_ic_apps, "App icons on For you", "Banners: each app's wide picture. Circles: round icons "
+                        + "with the name under them, as on Google TV's own home. The Apps tab keeps banners.", new String[]{"Banners", "Circles"},
                 M3Data.opt(this, "circle_apps", false) ? 1 : 0, i -> M3Data.setOpt(this, "circle_apps", i == 1));
         row(R.drawable.m3_wx_partly, "Weather", M3Weather.on(this) ? M3Weather.place(this) : "Off", "The weather next to "
                 + "the clock, for a town you pick.", () -> { mainFocus = focusedIndex(); showWeather(null); }, null);
@@ -327,10 +332,16 @@ public class M3Settings extends Activity {
                 + "the Home button.", () -> startActivity(new Intent(this, M3Setup.class)), null);
 
         section("About");
-        row(R.drawable.m3_ic_info, "Check for updates", "Version " + M3Update.installed(this), "Looks on GitHub for a "
-                + "newer M3 Home. It only looks when you press this.",
-                () -> { mainFocus = focusedIndex(); showUpdate("Checking…", null); checkUpdate(); }, null);
+        updateRow("Check for updates", "Version " + M3Update.installed(this));
+        toggle(R.drawable.m3_ic_info, "Check automatically", "Looks on GitHub once a day while Home is on screen. When "
+                + "there is a newer version, the gear on Home gets a dot. Nothing is downloaded until you ask.",
+                "update_auto", true);
         focusRow(focus);
+    }
+
+    private void updateRow(String name, String value) {
+        row(R.drawable.m3_ic_info, name, value, "Looks on GitHub for a newer M3 Home, and offers to install it.",
+                () -> { mainFocus = focusedIndex(); showUpdate("Checking…", null); checkUpdate(); }, null);
     }
 
     // ------------------------------------------------------------------ Top left button
@@ -465,6 +476,7 @@ public class M3Settings extends Activity {
             M3Update.Release found = null;
             try {
                 M3Update.Release r = M3Update.latest();
+                M3Update.remember(this, r);
                 if (!M3Update.newer(r.version, M3Update.installed(this))) {
                     said = "You have the latest version.";
                 } else if (!getResources().getBoolean(R.bool.m3_setup_wizard)) {
