@@ -2,7 +2,7 @@
 const root = document.documentElement;
 const shot = document.getElementById('shot');
 const tabs = [...document.querySelectorAll('[role=tab]')];
-let hue = 22, asked = 0;
+let hue = 24, asked = 0;
 
 function pick(tab) {
   for (const t of tabs) {
@@ -10,7 +10,7 @@ function pick(tab) {
     t.tabIndex = t === tab ? 0 : -1;
   }
   document.getElementById('screen').setAttribute('aria-labelledby', tab.id);
-  const { img, h, alt } = tab.dataset;
+  const { img, h, alt, say } = tab.dataset;
   const next = new Image(), turn = ++asked;
   next.sizes = shot.sizes;
   next.srcset = `img/${img}-800.jpg 800w, img/${img}.jpg 1600w`;
@@ -20,6 +20,7 @@ function pick(tab) {
     shot.srcset = next.srcset;
     shot.src = next.src;
     shot.alt = alt;
+    document.getElementById('say').textContent = say;
     hue += ((h - hue) % 360 + 540) % 360 - 180;   // the short way round the colour wheel
     root.style.setProperty('--h', hue);
   });
