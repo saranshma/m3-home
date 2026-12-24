@@ -542,7 +542,7 @@ public class M3Home extends Activity {
         addWeather(top);
         top.addView(clock, cp);
         micShown = M3Assistant.showMic(this);         // Launcher settings > Google Assistant
-        if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false));
+        if (micShown) addTopButton(top, R.drawable.m3_ic_mic, () -> assist(false)).setContentDescription("Google Assistant");
         addTopButton(top, R.drawable.m3_ic_settings, this::showSettingsMenu);
         // The top bar's ends are walls, like a row's: Right from settings and Left from Inputs stay put.
         View gear = iconButtons.get(iconButtons.size() - 1);
@@ -705,13 +705,14 @@ public class M3Home extends Activity {
         weatherIcon.setImageTintList(ColorStateList.valueOf(M3Style.primary));
     }
 
-    private void addTopButton(LinearLayout top, int icon, Runnable action) {
+    private View addTopButton(LinearLayout top, int icon, Runnable action) {
         IconButton b = new IconButton(this, icon);
         b.setOnClickListener(v -> action.run());
         iconButtons.add(b);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(u(40), u(40));
         lp.leftMargin = u(8);
         top.addView(b, lp);
+        return b;
     }
 
     private void paintInputs() {
@@ -843,7 +844,7 @@ public class M3Home extends Activity {
                 () -> com.gathin.tvhome.InputNamesBridge.action(this, "sleep"));
         addMenuRow(list, R.drawable.m3_ic_picture, "Screensaver", null,
                 () -> com.gathin.tvhome.InputNamesBridge.action(this, "screensaver"));
-        Intent bluetooth = bluetoothPage();
+        Intent bluetooth = bluetoothPage(this);
         if (bluetooth != null) addMenuRow(list, R.drawable.m3_ic_bluetooth, "Bluetooth", null,
                 () -> openBluetooth(bluetooth));
         addMenuRow(list, R.drawable.m3_ic_wifi, "Wi-Fi", null,
@@ -856,19 +857,19 @@ public class M3Home extends Activity {
     }
 
     /** The TV's Bluetooth page, or Android TV's "pair a remote or accessory"; null where neither opens. */
-    private Intent bluetoothPage() {
+    static Intent bluetoothPage(android.content.Context c) {
         for (String action : new String[]{Settings.ACTION_BLUETOOTH_SETTINGS, "com.google.android.intent.action.CONNECT_INPUT"}) {
             Intent i = new Intent(action);
-            android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+            android.content.pm.ResolveInfo r = c.getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
             if (r == null || !r.activityInfo.exported || r.activityInfo.name.contains("Dummy")) continue;
             String need = r.activityInfo.permission;
-            if (need == null || need.equals(BLUETOOTH_CONNECT) || checkSelfPermission(need) == PackageManager.PERMISSION_GRANTED)
+            if (need == null || need.equals(BLUETOOTH_CONNECT) || c.checkSelfPermission(need) == PackageManager.PERMISSION_GRANTED)
                 return i.putExtra(NEEDS, need);
         }
         return null;
     }
 
-    private static final String BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT", NEEDS = "m3_needs";
+    static final String BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT", NEEDS = "m3_needs";
     private static final int ASK_BLUETOOTH = 31;
 
     /** Google TV opens its pairing page only for apps with Bluetooth access, and refuses the rest without an error:
@@ -882,15 +883,16 @@ public class M3Home extends Activity {
 
     /** After the answer: the pairing page, or the TV's Settings, which leads there too. */
     private void bluetoothAnswered(int[] results) {
-        Intent page = bluetoothPage();
+        Intent page = bluetoothPage(this);
         if (page == null || results.length == 0) return;                 // no answer: the question was dismissed
         page.removeExtra(NEEDS);
         launch(results[0] == PackageManager.PERMISSION_GRANTED ? page
                 : com.gathin.tvhome.InputNamesBridge.systemSettings(this));
     }
 
-    /** The gear: a drop-down like Inputs, with the TV's settings and this launcher's. */
+    /** The gear: quick settings, the same panel the remote's Settings button opens, or a drop-down when that is off. */
     private void showSettingsMenu() {
+        if (PanelButtons.on(this)) { launch(new Intent(this, M3Panel.class)); return; }
         View gear = iconButtons.get(iconButtons.size() - 1);
         LinearLayout list = M3SettingsMenu.list(this, i -> { if (appMenu != null) appMenu.dismiss(); launch(i); });
         int w = u(M3SettingsMenu.WIDTH);
@@ -1676,25 +1678,7 @@ public class M3Home extends Activity {
             } else if (what == 2) {
                 c.getTransportControls().skipToNext();
             } else {
-                // The player's own "now playing" screen. Android 14 blocks that link unless the sender (us, in front)
-                // lends it permission to start an activity; without the opt-in it was silently dropped.
-                android.app.PendingIntent pi = c.getSessionActivity();
-                boolean sent = false;
-                if (pi != null) {
-                    try {
-                        Bundle o = null;
-                        if (android.os.Build.VERSION.SDK_INT >= 34) o = android.app.ActivityOptions.makeBasic()
-                                .setPendingIntentBackgroundActivityStartMode(
-                                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
-                        pi.send(this, 0, null, null, null, null, o);
-                        sent = true;
-                    } catch (android.app.PendingIntent.CanceledException ignored) { }
-                }
-                if (!sent) {
-                    Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(c.getPackageName());
-                    if (i == null) i = getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-                    if (i != null) launch(i);
-                }
+                nowPlaying.open(this);
             }
         } catch (Exception e) {
             Toast.makeText(this, "Couldn't reach " + nowPlaying.appLabel, Toast.LENGTH_SHORT).show();

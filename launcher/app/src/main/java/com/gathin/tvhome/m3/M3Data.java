@@ -929,6 +929,10 @@ public final class M3Data {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(key, def);
     }
 
+    static String optString(Context c, String key) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "");
+    }
+
     /** Saves a setting and marks Home for a rebuild when it next comes to the front. */
     public static void setOpt(Context c, String key, Object v) {
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

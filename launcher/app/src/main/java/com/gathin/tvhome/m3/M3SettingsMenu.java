@@ -21,7 +21,7 @@ import com.gathin.tvhome.R;
 import java.util.function.Consumer;
 
 /**
- * What the remote's Settings button opens (HomeKeyService, RemoteKeys' "settings"): the gear's drop-down, with System
+ * What the remote's Settings button opens when quick settings (M3Panel) is switched off: the gear's drop-down, with System
  * settings and Launcher settings, at the top right over whatever is on screen. Translucent and in a task of its own,
  * so the app behind keeps running and Back returns to it. Pressing Settings again closes it. The gear on Home shows
  * the same list (list()) as a pop-up of its own.

@@ -37,7 +37,7 @@ import java.util.concurrent.Executors;
  */
 public class M3Settings extends Activity {
 
-    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5, HOME_APPS = 6, WEATHER = 7;
+    private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5, HOME_APPS = 6, WEATHER = 7, PANEL = 8;
     /** Opens at the top left button's choices (holding OK on it). */
     static final String EXTRA_TOP_LEFT = "top_left";
     /** Opens at the apps in For you's row; Back then returns to Home. */
@@ -251,6 +251,16 @@ public class M3Settings extends Activity {
                 + "Home does: the TV's inputs, quick actions, or an app you pick. It can be hidden too. Hold OK on the "
                 + "button to get here.", () -> { mainFocus = focusedIndex(); showTopLeft(); }, null);
 
+        section("Settings button");
+        toggle(R.drawable.m3_ic_settings, "Quick settings", "The gear on Home and the Settings button on the remote open a "
+                + "panel with volume, what's playing and the buttons you pick. Off: a small menu with System settings and "
+                + "Launcher settings.", PanelButtons.ON, true);
+        List<String> panel = PanelButtons.here(this);
+        int shown = panel.size();
+        for (String id : PanelButtons.hidden(this)) if (panel.contains(id)) shown--;
+        row(R.drawable.m3_ic_quick, "Quick settings buttons", shown + " of " + panel.size(), "Pick the buttons in quick settings and "
+                + "put them in order.", () -> { mainFocus = focusedIndex(); showPanel(null); }, null);
+
         section("Top of For you");
         int adv = M3Data.optInt(this, "hero_advance", 10);
         choice(R.drawable.m3_ic_next, "Turn pages automatically", "How often the top of For you moves to the next "
@@ -383,6 +393,42 @@ public class M3Settings extends Activity {
             M3Data.setOpt(this, "top_left", what);
             showMain(mainFocus);
         }, null);
+    }
+
+    // ------------------------------------------------------------------ Quick settings buttons
+
+    /** focus: the button to focus, or null for the first. */
+    private void showPanel(String focus) {
+        clear(PANEL, "Quick settings\nbuttons", "OK shows or hides a button. Left and Right move it earlier or later.\n\nVolume, "
+                + "TV settings and Launcher settings always show, and so does what's playing.");
+        section("Buttons, in order");
+        List<String> here = PanelButtons.here(this);
+        Set<String> hidden = PanelButtons.hidden(this);
+        int at = 1;                                   // after the heading
+        for (String id : here) {
+            if (id.equals(focus)) at = list.getChildCount();
+            M3Switch sw = new M3Switch(this, !hidden.contains(id));
+            row(PanelButtons.icon(id), PanelButtons.name(id), null, sw, PanelButtons.needsHelper(id)
+                    ? "Shows when M3 Home's button helper is on in Accessibility.\n\nOK shows or hides it. Left and Right move it."
+                    : null, () -> {
+                if (!hidden.remove(id)) hidden.add(id);
+                sw.set(!hidden.contains(id));
+                M3Data.setOpt(this, PanelButtons.HIDDEN, String.join(",", hidden));
+            }, by -> {
+                List<String> before = PanelButtons.order(this), after = PanelButtons.move(before, here, id, by);
+                if (after.equals(before)) return;     // already first or last
+                M3Data.setOpt(this, PanelButtons.ORDER, String.join(",", after));
+                showPanel(id);
+            });
+        }
+        section("Reset");
+        row(R.drawable.m3_ic_move, "Reset buttons", null, "Shows every button again, in the usual order.", () -> {
+            M3Data.setOpt(this, PanelButtons.HIDDEN, "");
+            M3Data.setOpt(this, PanelButtons.ORDER, "");
+            showPanel(null);
+            status.setText("Buttons reset.");
+        }, null);
+        focusRow(at);
     }
 
     // ------------------------------------------------------------------ Google Assistant

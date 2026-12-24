@@ -427,7 +427,7 @@ final class RemoteKeys {
                 }
                 break;
             case "settings":
-                start(ctx, new Intent(ctx, com.gathin.tvhome.m3.M3SettingsMenu.class));   // M3 fork: the gear's menu
+                start(ctx, new Intent(ctx, com.gathin.tvhome.m3.PanelButtons.screen(ctx)));   // M3 fork
                 break;
             case "wifi":
                 start(ctx, SystemSettings.intent(ctx, Settings.ACTION_WIFI_SETTINGS));

@@ -28,6 +28,9 @@ movie or show and it opens there, with the sources you've set up yourself.
 - **Your apps** are the ones you choose, in your order, as wide banners or round icons.
 - **YouTube subscriptions** appear as a row of videos.
 - **Now Playing** shows what Spotify and other apps are playing, with play, pause and next.
+- **Quick settings** open from the gear on Home and the remote's Settings button, over any app: volume, what's playing,
+  captions, a sleep timer, the screensaver, standby, and the TV's own network, Bluetooth, picture and sound pages. You
+  choose the buttons and their order, or turn the panel off.
 - **Weather** can show next to the clock, for a town you pick. It is off until you turn it on.
 - **Colours follow the artwork**, or stay on one you choose. A full-screen backdrop or a card, a pure black
   background, title logos and the rows on For you are all in Launcher settings.
@@ -44,6 +47,7 @@ provide and opens them.
 |---|---|
 | ![The Movies tab, in colours taken from the artwork](../docs/m3-home/screenshots/movies.jpg)<br>Movies, in colours taken from the artwork | ![The menu that opens when you hold OK, with Details and Trailer](../docs/m3-home/screenshots/hold-ok-menu.jpg)<br>Hold OK for Details and Trailer |
 | ![The Genres row above rows of movies](../docs/m3-home/screenshots/genres.jpg)<br>Browse by genre | ![The Sci-Fi page, with its own rows](../docs/m3-home/screenshots/genre-page.jpg)<br>A genre's own page |
+| ![Quick settings over Home, with a volume slider and a grid of buttons](../docs/m3-home/screenshots/quick-settings.jpg)<br>Quick settings, from the gear | ![The list of quick settings buttons, with a switch beside each one](../docs/m3-home/screenshots/quick-settings-buttons.jpg)<br>Choose the buttons and their order |
 | ![Launcher settings, with switches for the look of Home](../docs/m3-home/screenshots/launcher-settings.jpg)<br>Launcher settings | ![The setup wizard's Home button step, with options A and B](../docs/m3-home/screenshots/setup-home-button.jpg)<br>Choosing how the Home button works (an earlier version; the choices are now rows, as in Launcher settings) |
 
 Movie and show artwork belongs to its owners. It comes from the add-on connected when the screenshots were taken, and

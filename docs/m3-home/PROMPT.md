@@ -81,7 +81,7 @@ Finish
   to switch it on before you turn debugging off. When you update M3 Home later on a TV that has it on, pass
   `STOCK_LAUNCHER=none` (`-StockLauncher none`), or the script turns Google's launcher off again.
 - Ask me to try the real remote: Home, OK, holding OK, Back, one Live TV channel, and the Settings button, which should
-  open a small menu at the top right with System settings and Launcher settings. If it opens something else, find the
+  open quick settings, a panel on the right with the volume and buttons. If it opens something else, find the
   code the button sends and add it as `docs/REMOTE.md` or the comments in `config.xml` describe.
 - Turn debugging off as `AGENTS.md` describes, and confirm it with `tools/adb-closed.py <tv ip>`.
 - Delete the screenshots. Tell me what changed, what you couldn't check, where the backup is, and how to undo it all.

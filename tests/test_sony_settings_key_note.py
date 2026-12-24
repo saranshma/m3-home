@@ -151,10 +151,10 @@ class SonySettingsKeyNoteTest(unittest.TestCase):
         on_key = self.home_keys.index("protected boolean onKeyEvent(KeyEvent event)")
         self.assertLess(is_settings, self.home_keys.index("if (settingsKey) {", on_key))
 
-    def test_the_settings_branch_opens_the_m3_home_menu(self):
-        # M3 fork: the press opens the gear's drop-down, whose System settings row is Settings.ACTION_SETTINGS
-        # through SystemSettings. An arbitrary vendor activity is still not one of the choices.
-        self.assertIn("new Intent(this, com.gathin.tvhome.m3.M3SettingsMenu.class)", self.home_keys)
+    def test_the_settings_branch_opens_m3_quick_settings(self):
+        # M3 fork: the press opens quick settings or, with that off, the Settings menu. TV settings in
+        # both is Settings.ACTION_SETTINGS through SystemSettings. An arbitrary vendor activity is still not one of the choices.
+        self.assertIn("new Intent(this, com.gathin.tvhome.m3.PanelButtons.screen(this))", self.home_keys)
         bridge = (HOME_KEYS.parent / "InputNamesBridge.java").read_text(encoding="utf-8")
         self.assertIn("SystemSettings.intent(context, android.provider.Settings.ACTION_SETTINGS)", bridge)
 

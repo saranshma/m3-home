@@ -333,9 +333,9 @@ public class HomeKeyService extends AccessibilityService {
             RemoteKeys.handle(this, event, null, hold);
             boolean held = hold != null && event.getEventTime() - event.getDownTime() >= RemoteKeys.HOLD_MS;
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && !held) {
-                // M3 fork: always the gear's drop-down (System settings, Launcher settings), over any app. The
+                // M3 fork: quick settings (M3Panel) over any app, or the Settings menu when that is off. The
                 // upstream launcher's settings_key_panel, also when an old theme still sets it, is not used here.
-                Intent open = new Intent(this, com.gathin.tvhome.m3.M3SettingsMenu.class);
+                Intent open = new Intent(this, com.gathin.tvhome.m3.PanelButtons.screen(this));
                 try {
                     startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (ActivityNotFoundException | SecurityException unavailable) {

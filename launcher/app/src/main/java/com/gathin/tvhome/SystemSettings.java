@@ -68,6 +68,40 @@ final class SystemSettings {
     }
 
     /**
+     * The first of these actions a page answers that the launcher may open, or null. Unlike intent(), no fallback: for
+     * a button that names one page, and is better left out than opening another. Skips the stubs some firmware has.
+     */
+    static Intent page(Context context, String... actions) {
+        PackageManager pm = context.getPackageManager();
+        for (String action : actions) {
+            Intent page = new Intent(action);
+            ResolveInfo r = pm.resolveActivity(page, PackageManager.MATCH_DEFAULT_ONLY);
+            if (r == null) continue;
+            if (opens(context, r.activityInfo) && !r.activityInfo.packageName.equals("android")) return page;
+            if (!r.activityInfo.packageName.equals("android")) continue;
+            // Two pages answer (the realme stick's sound), so Android would ask which: take the TV's own first one.
+            for (ResolveInfo one : pm.queryIntentActivities(page, PackageManager.MATCH_DEFAULT_ONLY)) {
+                ActivityInfo info = one.activityInfo;
+                if (opens(context, info) && (info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0)
+                    return page.setComponent(new ComponentName(info.packageName, info.name));
+            }
+        }
+        return null;
+    }
+
+    private static boolean opens(Context context, ActivityInfo info) {
+        return info.exported && !info.name.contains("Dummy") && (info.permission == null
+                || context.checkSelfPermission(info.permission) == PackageManager.PERMISSION_GRANTED);
+    }
+
+    /** The TV's picture page alone, or null where it has none. */
+    static Intent picturePage(Context context) {
+        Intent found = displayIntent(context);
+        return found.getComponent() != null && found.getComponent().getClassName().endsWith(".PictureActivity") ? found
+                : page(context, Settings.ACTION_DISPLAY_SETTINGS);
+    }
+
+    /**
      * The TV's display or picture settings. On Xiaomi sets, the AOSP DISPLAY_SETTINGS action resolves to
      * an empty stub in DroidTvSettings; prefer Xiaomi's own PictureActivity where installed.
      */

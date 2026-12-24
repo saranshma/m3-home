@@ -94,7 +94,7 @@ Continue watching, YouTube and Recent channels come from there.
    your phone, choose its remote, and paste with the phone's keyboard.
 4. **The Home button.** See below.
 
-To run it again, hold OK on the gear at the top right of Home, or open the gear > Launcher settings > Run setup again.
+To run it again, hold OK on the gear at the top right of Home, or open the gear > Launcher > Run setup again.
 
 ## 5. Choose how the Home button works
 
@@ -149,11 +149,31 @@ doesn't read your notifications.
 | OK at the top | Resume or play |
 | Hold OK at the top | Details, the trailer, or controls for the music that is playing |
 | Hold OK on an app | Move (in all four directions on the Apps tab), Add to or Remove from For you, Uninstall, Force stop, App info |
-| OK on the gear | TV settings or Launcher settings |
-| The remote's Settings button | The same menu, over any app. Without the Home button helper, only on M3 Home. |
+| OK on the gear | [Quick settings](#quick-settings), with TV settings and Launcher settings at the bottom |
+| The remote's Settings button | The same panel, over any app. Press it again to close. Without the Home button helper, only on M3 Home. |
 | OK at the top left | The TV's inputs. On a stick or box: Sleep, Screensaver, Bluetooth and Wi-Fi |
 | Hold OK at the top left | Choose what that button does: inputs, quick actions, an app, or hidden |
 | Hold OK on the gear | Run setup again |
+
+### Quick settings
+
+The gear on Home and the remote's Settings button open a panel on the right:
+
+- **What's playing**, with play, pause and next. Press OK on the cover to open its app.
+- **Volume.** Left and Right change it, OK mutes. With a soundbar that doesn't tell the TV its level, you get − and +
+  instead of a slider.
+- **Captions** turns Android's captions setting on or off, which many apps follow. It needs a permission that only
+  a computer can give; without it, the button opens the TV's captions page.
+- **Sleep timer** goes through 15, 30, 60, 90 and 120 minutes, then off. It warns you a minute before the TV turns off.
+- **Screensaver** and **Turn off.**
+- **Network, Bluetooth, Picture and Sound** open the TV's own pages.
+
+Sleep timer and Turn off need Android 9 or newer and the Home button helper. Buttons for pages your TV doesn't have stay
+hidden.
+
+To choose the buttons, use Launcher settings > Settings button > **Quick settings buttons**. OK shows or hides one, and
+Left and Right move it. To have the small menu with System settings and Launcher settings back, turn **Quick settings**
+off there.
 
 ### Your apps on For you
 
@@ -212,7 +232,7 @@ that.
 | No Continue watching | Play something in Nuvio for a few minutes, then go back to Home. Check that M3 Home may read TV listings: Settings > Apps > M3 Home > Permissions. |
 | "Get Nuvio first", though a fork is installed | M3 Home knows a Nuvio by the `nuvio://` links it opens, or by its main screen's name. A fork that changed both can't be found: [open an issue](https://github.com/saranshma/m3-home/issues) with its name. |
 | Continue watching comes from the wrong Nuvio | Launcher settings > Sources > Nuvio to use. |
-| "XPERIENCE NOT CONNECTED" | Gear > Launcher settings > Xperience, and paste the link again. |
+| "XPERIENCE NOT CONNECTED" | Gear > Launcher > Xperience, and paste the link again. |
 | "That link didn't answer as an add-on" | Open the link in a browser. It should show text that mentions `catalogs`. Copy it again from Xperience's last step. |
 | Some rows are missing | They are empty, or the add-on changed less than an hour ago. See [which rows you get](#which-rows-you-get). |
 | No YouTube row | Open YouTube once, signed in to an account with subscriptions. |

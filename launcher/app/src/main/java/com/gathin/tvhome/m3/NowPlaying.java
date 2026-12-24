@@ -48,6 +48,32 @@ final class NowPlaying {
         access = new ComponentName(c, MediaListener.class);
     }
 
+    /** Opens the player's own "now playing" screen, or else the app; false when neither opens. */
+    boolean open(android.app.Activity from) {
+        if (controller == null) return false;
+        android.app.PendingIntent pi = controller.getSessionActivity();
+        if (pi != null) try {
+            // Android 14 blocks that link unless the sender (us, in front) lends it permission to start an activity;
+            // without the opt-in it was silently dropped.
+            android.os.Bundle o = null;
+            if (android.os.Build.VERSION.SDK_INT >= 34) o = android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+            pi.send(from, 0, null, null, null, null, o);
+            return true;
+        } catch (android.app.PendingIntent.CanceledException ignored) { }
+        android.content.pm.PackageManager pm = from.getPackageManager();
+        android.content.Intent i = pm.getLeanbackLaunchIntentForPackage(controller.getPackageName());
+        if (i == null) i = pm.getLaunchIntentForPackage(controller.getPackageName());
+        if (i == null) return false;
+        try {
+            from.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
     /** Starts listening; false when the launcher has no notification access yet. */
     boolean start() {
         msm = (MediaSessionManager) context.getSystemService(Context.MEDIA_SESSION_SERVICE);
