@@ -63,8 +63,9 @@ You need Android 8 or newer. Samsung, LG, Roku and Fire TV aren't supported. The
 
 ### On the TV
 
-1. On the TV, download the APK from the [latest release](https://github.com/saranshma/m3-home/releases/latest),
-   for example with the Downloader app, and install it.
+1. On the TV, install the Downloader app from the Play Store, open it and enter the code **3199335**. It always gets
+   the latest version. Install the APK it downloads. You can also get the APK from the
+   [latest release](https://github.com/saranshma/m3-home/releases/latest) yourself.
 2. Open **M3 Home** from the TV's app list. The setup wizard starts.
 3. Follow its four steps: Nuvio, Live TV apps, Xperience and the Home button.
 

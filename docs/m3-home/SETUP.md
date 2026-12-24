@@ -69,9 +69,9 @@ Search uses the first list that supports searching.
 
 ## 3. Install M3 Home
 
-**On the TV:** install the Downloader app from the Play Store and open the
-[latest release](https://github.com/saranshma/m3-home/releases/latest). Download the APK and install it. The TV asks
-you to allow Downloader to install unknown apps; you can take that permission back afterwards.
+**On the TV:** install the Downloader app from the Play Store, open it and enter the code **3199335**. The code always
+gets the APK of the [latest release](https://github.com/saranshma/m3-home/releases/latest). Install it. The TV asks you
+to allow Downloader to install unknown apps; you can take that permission back afterwards.
 
 **From a computer**, with debugging already on:
 

@@ -58,6 +58,8 @@ main > section { margin-top: clamp(88px, 12vw, 160px); }
 
 main > .hero { margin-top: clamp(48px, 8vw, 96px); }
 .intro { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 28px 48px; margin-top: 28px; }
+.dl { color: var(--soft); margin-top: 24px; }
+.dl strong { color: var(--primary); font-weight: 760; }
 .intro p { font-size: 1.1875rem; color: var(--soft); max-width: 54ch; flex: 1 1 380px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
@@ -87,6 +89,8 @@ dd { color: var(--soft); margin-top: 2px; }
 .way + .way { border-radius: 8px 36px 36px 8px; }
 .way p { color: var(--soft); margin-top: 14px; }
 .way .btn { margin-top: 26px; }
+.way .code { display: block; grid-column: 2; width: fit-content; margin: 12px 0 6px; padding: 8px 22px; border-radius: 99px;
+  background: var(--primary); color: var(--on-primary); font-size: clamp(28px, 3.4vw, 40px); font-weight: 800; letter-spacing: .02em; }
 ol { list-style: none; padding: 0; counter-reset: s; margin-top: 22px; display: grid; gap: 18px; }
 ol li { counter-increment: s; display: grid; grid-template-columns: 40px 1fr; gap: 16px; align-items: center; }
 ol li::before { content: counter(s); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--secondary); color: var(--on-secondary); font-weight: 800; }
