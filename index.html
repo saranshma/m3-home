@@ -11,7 +11,7 @@
 <meta property="og:description" content="It takes its colours from what you watch. Free, open source and vibe coded.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://saranshma.github.io/m3-home/">
-<meta property="og:image" content="https://saranshma.github.io/m3-home/img/shows.jpg">
+<meta property="og:image" content="https://saranshma.github.io/m3-home/img/for-you.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="RobotoFlex-m3.ttf" as="font" type="font/ttf" crossorigin>
@@ -46,15 +46,23 @@
   </section>
 
   <section class="demo" aria-label="Screenshots">
-    <div class="screen" id="screen" role="tabpanel" aria-labelledby="t0" tabindex="0">
-      <img id="shot" src="img/shows.jpg" srcset="img/shows-800.jpg 800w, img/shows.jpg 1600w" sizes="(max-width: 1240px) 94vw, 1160px" width="1600" height="900" alt="The Shows tab, with Doctor Who artwork filling the top of the screen and rows of shows below">
+    <div class="screen" id="screen" role="tabpanel" aria-labelledby="t0" aria-describedby="say" tabindex="0">
+      <img id="shot" src="img/for-you.jpg" srcset="img/for-you-800.jpg 800w, img/for-you.jpg 1600w" sizes="(max-width: 1240px) 94vw, 1160px" width="1600" height="900" alt="The For you tab: Only Murders in the Building ready to resume, a row of apps, and movie suggestions below">
     </div>
     <div class="under">
+      <p class="say" id="say">Home opens here. What you’re part way through is at the top, then your apps, then suggestions.</p>
       <div class="bar pick" role="tablist" aria-label="Choose a screenshot">
-        <button role="tab" id="t0" aria-controls="screen" aria-selected="true" data-img="shows" data-h="22" data-alt="The Shows tab, with Doctor Who artwork filling the top of the screen and rows of shows below">Shows</button>
-        <button role="tab" id="t1" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="movies" data-h="214" data-alt="The Movies tab with Frosty the Snowman at the top, in blue taken from its sky">Movies</button>
-        <button role="tab" id="t2" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="genre-page" data-h="193" data-alt="The Sci-Fi page with Godzilla Minus One at the top and rows of sci-fi movies below">Sci-Fi</button>
-        <button role="tab" id="t3" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="hold-ok-menu" data-h="110" data-alt="The menu that opens when you hold OK, with Details and Trailer, in green taken from the artwork">Hold OK</button>
+        <button role="tab" id="t0" aria-controls="screen" aria-selected="true" data-img="for-you" data-h="24" data-alt="The For you tab: Only Murders in the Building ready to resume, a row of apps, and movie suggestions below" data-say="Home opens here. What you’re part way through is at the top, then your apps, then suggestions.">For you</button>
+        <button role="tab" id="t1" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="hold-ok" data-h="39" data-alt="The menu that opens when you hold OK on the movie Tony, with Details and Trailer" data-say="Press OK to play. Hold it for details and the trailer.">Hold OK</button>
+        <button role="tab" id="t2" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="movies" data-h="266" data-alt="The Movies tab with Batman: Knightfall at the top, in purple taken from its artwork" data-say="Left and right change the title at the top, and the colours follow its artwork.">Movies</button>
+        <button role="tab" id="t3" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="shows" data-h="288" data-alt="The Shows tab with Reacher at the top, in violet taken from its artwork" data-say="Shows get the same layout, with today’s most popular first.">Shows</button>
+        <button role="tab" id="t4" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="genre" data-h="12" data-alt="The Sci-Fi page with The Fantastic Four: First Steps at the top and rows of sci-fi movies below" data-say="Pick a genre on For you and it gets a page of its own.">Sci-Fi</button>
+        <button role="tab" id="t5" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="live" data-h="11" data-alt="The Live tab with TiviMate at the top and a row of live TV apps" data-say="Your live TV apps have their own tab.">Live</button>
+        <button role="tab" id="t6" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="apps" data-h="11" data-alt="The Apps tab with YouTube in focus in a grid of app banners" data-say="Every app on the TV. Hold OK on one to move it, put it on For you or uninstall it.">Apps</button>
+        <button role="tab" id="t7" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="choose-apps" data-h="345" data-alt="The Your apps page, a list of apps with a switch beside each one" data-say="Switch on the apps you want on For you.">Your apps</button>
+        <button role="tab" id="t8" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="round-icons" data-h="24" data-alt="The For you tab with its apps shown as round icons with names under them" data-say="Prefer circles? One setting changes the app row on For you.">Round icons</button>
+        <button role="tab" id="t9" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="search" data-h="11" data-alt="Search results for Batman, with a row of movies and a row of shows" data-say="One search covers movies, shows and apps.">Search</button>
+        <button role="tab" id="t10" aria-controls="screen" aria-selected="false" tabindex="-1" data-img="settings" data-h="345" data-alt="The Launcher settings page, with choices for the backdrop, colours, title logos, app icons and weather" data-say="Backdrop, colours, icons, weather and the rows on Home are all yours to change.">Settings</button>
       </div>
       <p>Pick a screen and this page takes its colour. The launcher does the same with the artwork on your TV.</p>
     </div>
