@@ -108,7 +108,9 @@ public final class M3Data {
     /** An app as a round icon with its name under it (Launcher settings > App icons). */
     public static final int CIRCLE = 6;
 
-    static boolean isApp(int kind) { return kind == APP || kind == CIRCLE; }
+    /** An app's banner on the Apps tab: a little larger, so that six fill the page's width. */
+    public static final int GRID = 7;
+    static boolean isApp(int kind) { return kind == APP || kind == CIRCLE || kind == GRID; }
 
     /** How For you's row draws its apps: wide banners, or round icons. The Apps tab and search keep banners. */
     static int homeAppKind(Context c) { return opt(c, "circle_apps", false) ? CIRCLE : APP; }

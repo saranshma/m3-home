@@ -1192,6 +1192,8 @@ public class M3Home extends Activity {
         genre = null;
         showSearchUi(false);
         for (TabView v : tabViews) v.paint();
+        // Room under the last row. App rows are low: with less, the last one can't reach the top and the one above is cut.
+        rowsRv.setPadding(0, 0, 0, u(t == APPS_TAB ? 540 - HERO_TOP - 104 : 220));
         int gen = beginRows();
         boolean xp = M3Data.hasXperience(this);
         switch (t) {
@@ -1255,11 +1257,11 @@ public class M3Home extends Activity {
                 break;
             }
             default:
-                addMany(gen, "Apps", M3Data.APP, () -> {
+                addMany(gen, "Apps", M3Data.GRID, () -> {
                     List<Item> all = M3Data.apps(this);
                     List<Row> out = new ArrayList<>();
                     for (int i = 0; i < all.size(); i += 6) {
-                        Row r = new Row(i == 0 ? "All apps" : "", M3Data.APP);
+                        Row r = new Row(i == 0 ? "All apps" : "", M3Data.GRID);
                         if (i == 0) r.note = "Hold OK on an app to move it or add it to For you";
                         r.items = new ArrayList<>(all.subList(i, Math.min(all.size(), i + 6)));
                         out.add(r);
@@ -2701,7 +2703,7 @@ public class M3Home extends Activity {
                 box.addView(appLabel, lp);
             }
             ring.radius = kind == M3Data.CIRCLE ? u(36) : radius;
-            if (kind == M3Data.CIRCLE || kind == M3Data.APP) {
+            if (M3Data.isApp(kind)) {
                 boolean round = kind == M3Data.CIRCLE;
                 glow = round ? new M3Motion.Glow(u(72), u(72), u(36), u(28)) : new M3Motion.Glow(s[0], s[1], u(12), u(28));
                 glow.on(this);
@@ -2862,7 +2864,7 @@ public class M3Home extends Activity {
                 appImage.setImageTintList(null);
                 appImage.setScaleType(it.icon != null ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER);
             } else {
-                setBackground(it.icon != null && it.banner && kind == M3Data.APP ? null : tile);
+                setBackground(it.icon != null && it.banner && kind != M3Data.FEATURE ? null : tile);
                 if (it.icon != null) {
                     appImage.setImageDrawable(it.icon);
                     appImage.setImageTintList(null);
@@ -3032,6 +3034,9 @@ public class M3Home extends Activity {
         return out;
     }
 
+    /** Between two banners on the Apps tab: half on each side of a card, taken off the row's own margin. */
+    private static final int GRID_GAP = 12;
+
     /** Card sizes in canvas units: landscape tiles are a 16:9 picture plus the info area under it. */
     private int[] cardSize(int kind) {
         switch (kind) {
@@ -3039,6 +3044,7 @@ public class M3Home extends Activity {
             case M3Data.LAND: return new int[]{u(160), u(160 * 9 / 16f + 44)};
             case M3Data.TITLE: return new int[]{u(184), u(184 * 9 / 16f)};
             case M3Data.APP: return new int[]{u(124), u(70)};
+            case M3Data.GRID: return new int[]{u(134), u(76)};     // 6 cards and 5 gaps of 12: the page between its margins
             case M3Data.GENRE: return new int[]{u(84), u(84 + 20)};
             case M3Data.CIRCLE: return new int[]{u(84), u(72 + 24)};
             case M3Data.FEATURE: return new int[]{u(300), u(169)};
@@ -3059,7 +3065,8 @@ public class M3Home extends Activity {
             Card c = new Card(parent.getContext(), kind);
             int[] s = cardSize(kind);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(s[0], s[1]);
-            lp.rightMargin = u(kind == M3Data.GENRE || kind == M3Data.CIRCLE ? 16 : 14);
+            if (kind == M3Data.GRID) lp.leftMargin = lp.rightMargin = u(GRID_GAP / 2);
+            else lp.rightMargin = u(kind == M3Data.GENRE || kind == M3Data.CIRCLE ? 16 : 14);
             c.setLayoutParams(lp);
             return new RecyclerView.ViewHolder(c) {};
         }
@@ -3184,6 +3191,8 @@ public class M3Home extends Activity {
             h.note.setText(r.note);
             h.note.setTextColor(M3Style.onSurfaceVar);
             h.note.setVisibility(r.note == null ? View.GONE : View.VISIBLE);
+            int side = u(r.kind == M3Data.GRID ? 48 - GRID_GAP / 2 : 48);
+            h.cards.setPadding(side, h.cards.getPaddingTop(), side, h.cards.getPaddingBottom());
             if (h.adapter.row != r) {
                 h.adapter.setRow(r);
                 h.cards.scrollToPosition(0);

@@ -277,7 +277,7 @@
         <item>190:com.google.android.youtube.tv</item>
         <item>83:settings</item>
         <item>4001:ar.tvplayer.tv</item>
-        <item>313:com.nuvio.app</item>
+        <item>313:com.nuvio.livetv</item>
     </string-array>
 
     <!-- Package of the stock launcher, for TVs whose firmware turns it back on after it was disabled. XGIMI's

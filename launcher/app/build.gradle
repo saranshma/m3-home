@@ -13,8 +13,8 @@ android {
         applicationId providers.gradleProperty('launcherApplicationId').getOrElse('com.gathin.tvhome')
         minSdk 26
         targetSdk 34
-        versionCode 27
-        versionName '1.9.0'   // M3 Home's own; built on cleanyourtv's launcher 3.7
+        versionCode 28
+        versionName '1.10.0'   // M3 Home's own; built on cleanyourtv's launcher 3.7
         // BOOT_LISTING=1 (build-and-install): builds BootListing enabled, for Hisense's Launch Management (#3304).
         manifestPlaceholders = [
             bootListing: providers.gradleProperty('bootListing').getOrElse('false'),
@@ -51,6 +51,8 @@ android {
     sourceSets {
         release.manifest.srcFile 'src/m3/AndroidManifest.xml'
         general.manifest.srcFile 'src/m3/AndroidManifest.xml'
+        release.res.srcDir 'src/m3/res'
+        general.res.srcDir 'src/m3/res'
     }
 
     packagingOptions {

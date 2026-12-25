@@ -35,7 +35,7 @@ movie or show and it opens there, with the sources you've set up yourself.
   choose the buttons and their order, or turn the panel off.
 - **Weather** can show next to the clock, for a town you pick. It is off until you turn it on.
 - **Colours follow the artwork**, or stay on one you choose. A full-screen backdrop or a card, a pure black
-  background, title logos and the rows on For you are all in Launcher settings.
+  background, five fonts, title logos and the rows on For you are all in Launcher settings.
 - **The top left button** opens the TV's inputs. On a stick or box, which has none, it gives quick actions: Sleep,
   Screensaver, Bluetooth and Wi-Fi. It can open an app you pick instead, or be hidden.
 - **Hold OK on an app** to move it, add it to For you or take it off, uninstall it, stop its background processes or open App info.
@@ -171,6 +171,8 @@ TV. The [release notes](https://github.com/saranshma/m3-home/releases) say what 
   and the tools. MIT licence, see [LICENSE](../LICENSE).
 - [Roboto Flex](https://github.com/googlefonts/roboto-flex), under the
   [SIL Open Font License](../launcher/app/src/main/assets/fonts/RobotoFlex-OFL.txt).
+- Google Sans Flex, Anton, Bebas Neue and Bagel Fat One, under the
+  [same licence](../launcher/app/src/main/assets/fonts/OtherFonts-OFL.txt).
 
 M3 Home is a personal project. It isn't affiliated with Google, Nuvio, Xperience, TiviMate, Sparkle TV, YouTube or
 Spotify.

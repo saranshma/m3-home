@@ -45,6 +45,7 @@ public final class M3Style {
     public static void init(Context c) {
         unit = c.getResources().getDisplayMetrics().widthPixels / 960f;
         assets = c.getApplicationContext().getAssets();
+        setFont(M3Data.optInt(c, M3Font.KEY, 0));
     }
 
     private static int hsl(float h, float s, float l) {
@@ -101,17 +102,32 @@ public final class M3Style {
     private static android.content.res.AssetManager assets;
     private static final java.util.concurrent.ConcurrentHashMap<Integer, Typeface> flexCache = new java.util.concurrent.ConcurrentHashMap<>();
 
+    private static volatile int font;
+
+    static void setFont(int i) {
+        i = i < 0 || i >= M3Font.ALL.length ? 0 : i;
+        if (i == font) return;
+        font = i;
+        flexCache.clear();
+    }
+
+    static int font() { return font; }
+
     /**
-     * Roboto Flex at a weight (400-1000) and width (75-151), the M3 Expressive type. The font in assets is
-     * trimmed to Latin with only those two axes. Falls back to the system sans if it can't be read.
+     * The launcher's type at a weight (400-1000) and width (75-151): Roboto Flex, the M3 Expressive type, or the font
+     * picked in Launcher settings. The files in assets are trimmed to Latin, and all have Roboto Flex's line height, so
+     * nothing moves when the font changes. Android draws a letter they lack in its own font. Falls back to the system
+     * sans if a file can't be read.
      */
     public static Typeface flex(int weight, int width) {
-        int key = weight * 1000 + width;
+        int f = M3Font.at(font, weight, width);
+        int key = (f * 10_000 + weight) * 1000 + width;
         Typeface t = flexCache.get(key);
         if (t != null) return t;
         try {
-            t = new Typeface.Builder(assets, "fonts/RobotoFlex-m3.ttf")
-                    .setFontVariationSettings("'wght' " + weight + ", 'wdth' " + width).build();
+            Typeface.Builder b = new Typeface.Builder(assets, "fonts/" + M3Font.ALL[f][1] + "-m3.ttf");
+            if (f <= M3Font.LAST_TEXT) b.setFontVariationSettings("'wght' " + weight + ", 'wdth' " + (f == 0 ? width : Math.max(100, Math.min(width, 130))));
+            t = b.build();
         } catch (RuntimeException e) {
             t = null;
         }

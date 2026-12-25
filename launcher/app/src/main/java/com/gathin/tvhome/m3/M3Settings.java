@@ -233,6 +233,20 @@ public class M3Settings extends Activity {
         choice(R.drawable.m3_ic_tune, "Colours", "From artwork: Home takes its colours from the picture on screen, "
                         + "as it does now. Or pick one colour to keep.", accentNames, accentAt,
                 i -> M3Data.setOpt(this, "accent", Integer.parseInt(M3Data.ACCENTS[i][1])));
+        String[] fonts = new String[M3Font.ALL.length];
+        for (int i = 0; i < fonts.length; i++) fonts[i] = M3Font.ALL[i][0];
+        choice(R.drawable.m3_ic_font, "Font", M3Font.ALL[M3Style.font()][2] + " This page shows it as you change it.",
+                fonts, M3Style.font(), i -> {
+                    M3Data.setOpt(this, M3Font.KEY, i);
+                    M3Style.setFont(i);
+                    int at = focusedIndex(), y = scroll.getScrollY();
+                    list.post(() -> {                 // this page again, in the new font, at the same row
+                        if (isDestroyed() || page != MAIN) return;
+                        build();
+                        showMain(at);
+                        scroll.post(() -> scroll.scrollTo(0, y));
+                    });
+                });
         toggle(R.drawable.m3_ic_tune, "Pure black background", "The page behind the rows is true black instead of "
                 + "a dark shade of the artwork's colour. Cards and artwork stand out more.", "pure_black", false);
         toggle(R.drawable.m3_ic_movie, "Title logos", "Movies and shows at the top of For you show their own logo. "
