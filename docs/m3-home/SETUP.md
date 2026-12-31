@@ -64,8 +64,14 @@ That shows up to 25 on each tab.
 - After you change your rows in Xperience, allow up to an hour, or paste the link again under Launcher settings >
   Xperience.
 
-**Other Stremio add-ons** can be connected instead of Xperience, one at a time. M3 Home shows the rows they offer.
-Search uses the first list that supports searching.
+**More than one add-on.** Launcher settings > Xperience takes up to four links: more Xperience profiles, or other Stremio
+add-ons that have lists. OK on one lets you rename it, change its place, turn it
+off or remove it. M3 Home uses the name you gave the profile in Xperience until you change it.
+
+- The first add-on that has a list, such as Trending, fills M3 Home's own row for it. The other rows follow add-on by
+  add-on, with the add-on's name next to the row's.
+- With several, each tab has room for up to 30 of their rows (50 in Add-on's order), shared equally.
+- Search asks each of them, using its first list that supports searching. Each one adds a little waiting time.
 
 ## 3. Install M3 Home
 
@@ -77,7 +83,7 @@ to allow Downloader to install unknown apps; you can take that permission back a
 
 ```bash
 adb connect <tv ip>:5555
-adb install -r m3-home.apk
+adb install --user 0 -r m3-home.apk
 adb shell cmd package compile -m speed -f com.gathin.tvhome
 ```
 
@@ -242,6 +248,7 @@ that.
 | No YouTube row | Open YouTube once, signed in to an account with subscriptions. |
 | Home opens the old screen | With A, turn the helper on again. With B, run the Home button step again. |
 | No microphone button on Home, or the Assistant shows no answer | Launcher settings > Voice > Google Assistant. See [Google Assistant's answers](#google-assistants-answers). |
+| Updating keeps asking to allow M3 Home to install apps | The TV has a second Android user and saved your answer for that one. Install the update with Downloader, code 3199335. Or, from a computer with debugging on: `adb shell cmd appops set --user 0 com.gathin.tvhome REQUEST_INSTALL_PACKAGES allow`. You can take that back later with `default` instead of `allow`. |
 | Turning pages feels slow | Launcher settings > Backdrop quality > Balanced. |
 
 For anything else, [open an issue](https://github.com/saranshma/m3-home/issues) with your TV model and Android version.

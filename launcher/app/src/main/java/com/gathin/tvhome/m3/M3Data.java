@@ -52,7 +52,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -84,7 +83,9 @@ public final class M3Data {
     public static final String TIVIMATE = "ar.tvplayer.tv";
     public static final String SPARKLE = "se.hedekonsult.sparkle";
     static final String PREFS = "m3";
+    /** The first add-on in use. Older versions knew only this one. */
     static final String KEY_XP = "xperience_manifest";
+    private static final String KEY_ADDONS = "addons";
     static final String KEY_DEMO = "demo";
     private static final long TTL = 60 * 60 * 1000L;
 
@@ -150,46 +151,89 @@ public final class M3Data {
 
     // ---------------- Xperience ----------------
 
-    /** Saves the add-on's manifest link on this TV only. Accepts https links ending in /manifest.json. */
-    public static boolean setXperience(Context c, String url) {
-        if (url == null || !url.startsWith("https://") || !url.endsWith("/manifest.json")) return false;
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_XP, url).apply();
-        clearXpCache(c);                              // the same link again fetches changed rows at once
+    static List<Addons.Addon> addons(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return Addons.parse(p.getString(KEY_ADDONS, null), p.getString(KEY_XP, null));
+    }
+
+    /** Saved on this TV only. */
+    static void setAddons(Context c, List<Addons.Addon> all) {
+        List<String> on = Addons.links(all);
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ADDONS, Addons.json(all))
+                .putString(KEY_XP, on.isEmpty() ? null : on.get(0)).apply();
+        clearXpCache(c);                              // saved by place in the list; and the same link again fetches changed rows
         bumpSettings(c);
+    }
+
+    /** Only its name on screen changes, so what is cached stays. */
+    static void nameAddon(Context c, String link, String name) {
+        List<Addons.Addon> all = addons(c);
+        for (int i = 0; i < all.size(); i++)
+            if (all.get(i).link.equals(link))
+                c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                        .putString(KEY_ADDONS, Addons.json(Addons.named(all, i, name))).apply();
+    }
+
+    /** The one link the first-run setup asks for. Accepts https links ending in /manifest.json. */
+    public static boolean setXperience(Context c, String url, String name) {
+        if (!Addons.valid(url)) return false;
+        setAddons(c, Addons.withFirst(addons(c), url, name));
         return true;
     }
+
+    /** The links of the add-ons in use, first to last. */
+    private static List<String> links(Context c) { return Addons.links(addons(c)); }
 
     public static boolean hasXperience(Context c) {
         return demo(c) || c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null) != null;
     }
 
-    /** One catalog, at most 30 titles. Disk-cached for an hour; a stale copy is used when the network fails. */
-    public static List<Item> xperience(Context c, String type, String catalog) { return xperience(c, type, catalog, false); }
-
-    /** cached: whatever is on disk, however old, without asking the network. */
+    /**
+     * One catalog, at most 30 titles, from the first add-on that has it. Disk-cached for an hour; a stale copy is used
+     * when the network fails. cached: whatever is on disk, however old, without asking the network.
+     */
     static List<Item> xperience(Context c, String type, String catalog, boolean cached) {
-        String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
         nuvio(c);                                     // titles open in the Nuvio that is here now
         if (demo(c)) return parse(sample(c, type, catalog), type, catalog, true);
-        if (manifest == null) return new ArrayList<>();
-        File f = catalogFile(c, type, catalog);
+        List<String> links = links(c);
+        for (int i = 0; i < links.size(); i++) {
+            List<Item> l = from(c, links.get(i), i, type, catalog, cached);
+            if (!l.isEmpty()) return l;
+        }
+        return new ArrayList<>();
+    }
+
+    /** A catalog from the add-on that offers it, or from the first that has it when it doesn't say. */
+    static List<Item> xperience(Context c, Catalog cat, boolean cached) {
+        if (cat.link == null) return xperience(c, cat.type, cat.id, cached);
+        nuvio(c);
+        int at = links(c).indexOf(cat.link);
+        return at < 0 ? new ArrayList<>() : from(c, cat.link, at, cat.type, cat.id, cached);
+    }
+
+    private static List<Item> from(Context c, String link, int at, String type, String catalog, boolean cached) {
+        File f = catalogFile(c, at, type, catalog);
         String json = null;
         if (!cached && !fresh(f)) {
-            String base = manifest.substring(0, manifest.length() - "manifest.json".length());
-            json = fetch(base + "catalog/" + segment(type) + "/" + segment(catalog) + ".json");
-            if (hasList(json, "metas")) { if (current(c, manifest)) write(f, json); } else json = null;   // an error page never replaces a good list
+            json = fetch(base(link) + "catalog/" + segment(type) + "/" + segment(catalog) + ".json");
+            if (hasList(json, "metas")) { if (current(c, link, at)) write(f, json); } else json = null;   // an error page never replaces a good list
         }
         if (json == null && f.exists()) json = read(f);
         return parse(json, type, catalog, false);
     }
 
-    /** Still the add-on in use: an answer from the one before it isn't saved. */
-    private static boolean current(Context c, String manifest) {
-        return manifest.equals(c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null));
+    private static String base(String link) { return link.substring(0, link.length() - "manifest.json".length()); }
+
+    /** Still the add-on in that place: an answer from the one before it isn't saved. */
+    private static boolean current(Context c, String link, int at) { return links(c).indexOf(link) == at; }
+
+    /** What the add-on in this place answered. The first one's files have the plain names. */
+    private static File xpFile(Context c, int at, String name) {
+        return new File(new File(c.getCacheDir(), "xp"), at == 0 ? name : (at + 1) + "_" + name);
     }
 
-    private static File catalogFile(Context c, String type, String catalog) {
-        return new File(new File(c.getCacheDir(), "xp"), cacheName(type, catalog));
+    private static File catalogFile(Context c, int at, String type, String catalog) {
+        return xpFile(c, at, cacheName(type, catalog));
     }
 
     private static boolean fresh(File f) {
@@ -197,8 +241,22 @@ public final class M3Data {
     }
 
     /** Whether a catalog's saved copy is young enough to need no look at the network. */
-    static boolean fresh(Context c, String type, String catalog) {
-        return demo(c) || fresh(catalogFile(c, type, catalog));
+    static boolean fresh(Context c, Catalog cat) {
+        if (demo(c)) return true;
+        List<String> links = links(c);
+        if (cat.link != null) {
+            int at = links.indexOf(cat.link);
+            return at < 0 || fresh(catalogFile(c, at, cat.type, cat.id));
+        }
+        boolean all = !links.isEmpty();
+        for (int i = 0; i < links.size(); i++) {
+            File f = catalogFile(c, i, cat.type, cat.id);
+            boolean young = fresh(f);
+            // The copy that is shown is the first with titles in it.
+            if (links.size() == 1 || f.exists() && !parse(read(f), cat.type, cat.id, false).isEmpty()) return young;
+            all &= young;
+        }
+        return all;
     }
 
     /** The same titles in the same order: nothing on screen would change. */
@@ -250,69 +308,119 @@ public final class M3Data {
     /**
      * Typed search, by Stremio's add-on standard: the catalogs whose manifest entry takes a "search" extra are
      * asked for catalog/{type}/{id}/search={query}.json. The first such catalog of the type answers (movie or
-     * series). Empty when Xperience has no searchable catalog.
+     * series), in every add-on. Empty when none has a searchable catalog.
      */
     public static List<Item> search(Context c, String type, String query) {
         List<Item> out = new ArrayList<>();
         if (query == null || query.trim().length() < 2) return out;
         nuvio(c);
-        String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
         if (demo(c)) {                                  // sample mode: filter the sample catalogs by name
             String q = query.trim().toLowerCase(Locale.ROOT);
             for (Item it : parse(sample(c, type, "search"), type, "search", false))
                 if (it.title != null && it.title.toLowerCase(Locale.ROOT).contains(q)) out.add(it);
             return out;
         }
-        if (manifest == null) return out;
-        String catalog = searchCatalog(manifestJson(c, manifest), type);
-        if (catalog == null) return out;
-        try {
-            String base = manifest.substring(0, manifest.length() - "manifest.json".length());
-            String q = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20");
-            return parse(fetch(base + "catalog/" + type + "/" + segment(catalog) + "/search=" + q + ".json"), type, catalog, false);
-        } catch (UnsupportedEncodingException | RuntimeException e) {
-            Log.w(TAG, "search: " + e.getClass().getSimpleName());
-            return out;
+        List<String> links = links(c);
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < links.size(); i++) {
+            String catalog = searchCatalog(manifestJson(c, links.get(i), i), type);
+            if (catalog == null) continue;
+            String json = fetch(base(links.get(i)) + "catalog/" + type + "/" + segment(catalog) + "/search=" + segment(query.trim()) + ".json");
+            for (Item it : parse(json, type, catalog, false))
+                if (seen.add(it.details.getStringExtra("contentId"))) out.add(it);
         }
+        return out;
     }
 
     /**
      * The add-on's manifest. Its lists rarely change, so a saved copy is used at once; past an hour it is fetched
      * again behind it, for the next look. Null without a copy or a network.
      */
-    private static String manifestJson(Context c, String manifest) {
-        File f = new File(new File(c.getCacheDir(), "xp"), "manifest.json");
+    private static String manifestJson(Context c, String link, int at) {
+        File f = xpFile(c, at, "manifest.json");
         String m = f.exists() ? read(f) : null;
-        if (m == null) return fetchManifest(c, manifest, f);
-        if (!fresh(f) && refreshing.compareAndSet(false, true)) M3Work.run(M3Work.DATA, () -> {
+        if (m == null) return fetchManifest(c, link, at, f);
+        if (!fresh(f) && refreshing.add(link)) M3Work.run(M3Work.DATA, () -> {
             try {
-                fetchManifest(c, manifest, f);
+                fetchManifest(c, link, at, f);
             } finally {
-                refreshing.set(false);
+                refreshing.remove(link);
             }
         });
         return m;
     }
 
-    private static final AtomicBoolean refreshing = new AtomicBoolean();
+    private static final Set<String> refreshing = ConcurrentHashMap.newKeySet();
 
-    private static String fetchManifest(Context c, String manifest, File f) {
-        String m = fetch(manifest);
+    private static String fetchManifest(Context c, String link, int at, File f) {
+        String m = fetch(link);
         if (!hasList(m, "catalogs")) return null;
-        if (current(c, manifest)) write(f, m);
+        if (current(c, link, at)) write(f, m);
         return m;
     }
 
     /** One list the add-on offers for a home screen. */
     static final class Catalog {
         final String type, id, name;
+        /** The add-on it is from; null: whichever has it. */
+        String link;
+        /** That add-on's place in the list, and its name when there are several. */
+        int at;
+        String source;
         Catalog(String type, String id, String name) { this.type = type; this.id = id; this.name = name; }
     }
 
-    /** The add-on's own home rows, in its order. Null when the manifest can't be read (or in sample mode). */
+    /** The add-ons' own home rows, in their order. Null when no manifest can be read (or in sample mode). */
     static List<Catalog> catalogs(Context c) {
-        String manifest = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_XP, null);
-        return manifest == null || demo(c) ? null : homeCatalogs(manifestJson(c, manifest));
+        if (demo(c)) return null;
+        List<Addons.Addon> all = addons(c);
+        List<String> links = Addons.links(all), names = Addons.names(all);
+        List<List<Catalog>> each = new ArrayList<>();
+        for (int i = 0, n = 0; n < all.size(); n++) {
+            if (!all.get(n).on) continue;
+            String manifest = manifestJson(c, links.get(i), i);
+            if (all.get(n).name.isEmpty()) {          // saved before names were, or its own name is wanted again
+                String name = Addons.nameIn(manifest);
+                if (name != null && !name.isEmpty()) {
+                    nameAddon(c, links.get(i), name);
+                    all = addons(c);
+                    if (!Addons.links(all).equals(links)) return null;   // changed meanwhile: Home starts afresh
+                    names = Addons.names(all);
+                }
+            }
+            List<Catalog> own = homeCatalogs(manifest);
+            if (own != null) for (Catalog cat : own) {
+                cat.link = links.get(i);
+                cat.at = i;
+                if (links.size() > 1) cat.source = names.get(n);
+            }
+            each.add(own);
+            i++;
+        }
+        return together(each);
+    }
+
+    /** One add-on's lists after the other's. The same list from a second add-on is left out; null: none could be read. */
+    static List<Catalog> together(List<List<Catalog>> each) {
+        List<Catalog> out = null;
+        Set<List<String>> seen = new HashSet<>();
+        for (List<Catalog> own : each) {
+            if (own == null) continue;
+            if (out == null) out = new ArrayList<>();
+            for (Catalog cat : own)
+                if (seen.add(Arrays.asList(cat.type, cat.id, cat.name)) || personal(cat)) out.add(cat);
+        }
+        return out;
+    }
+
+    /** Suggestions from a second add-on are made for someone else: never the same list as the first one's. */
+    private static boolean personal(Catalog cat) { return cat.at > 0 && cat.id.startsWith("recs_"); }
+
+    /** An add-on in use whose manifest hasn't been read yet: its rows are missing. */
+    static boolean unread(Context c) {
+        if (demo(c)) return false;
+        for (int i = links(c).size() - 1; i >= 0; i--) if (!xpFile(c, i, "manifest.json").exists()) return true;
+        return false;
     }
 
     /**
@@ -360,12 +468,40 @@ public final class M3Data {
         }
     }
 
-    /** The catalogs for one tab, without the ids in skip, at most max of them. */
+    /**
+     * The catalogs for one tab, without the ids in skip, at most max of them. Several add-ons share twice as many, so
+     * that a long one doesn't leave the next without any.
+     */
     static List<Catalog> forTab(List<Catalog> all, int tab, Set<String> skip, int max) {
+        Map<Integer, Integer> taken = new HashMap<>();
+        for (Catalog cat : all) taken.put(cat.at, 0);
+        int each = taken.size() < 2 ? max : max * 2 / taken.size();
         List<Catalog> out = new ArrayList<>();
         for (Catalog cat : all) {
-            if (out.size() >= max) break;
-            if (tabFor(cat.type) == tab && !skip.contains(cat.id)) out.add(cat);
+            int n = taken.get(cat.at);
+            if (n >= each || tabFor(cat.type) != tab || skip.contains(cat.id) && !personal(cat)) continue;
+            out.add(cat);
+            taken.put(cat.at, n + 1);
+        }
+        return out;
+    }
+
+    /**
+     * For you: the add-ons' mixed lists. An add-on with none of the lists For you asks for by id gives its first few
+     * movie and show lists too, so that it has something here.
+     */
+    static List<Catalog> forYou(List<Catalog> all, Set<String> asked, int max) {
+        List<Catalog> out = new ArrayList<>(), mixed = forTab(all, 0, asked, max);
+        Map<Integer, List<Catalog>> each = new LinkedHashMap<>();
+        for (Catalog cat : all) each.computeIfAbsent(cat.at, k -> new ArrayList<>()).add(cat);
+        for (List<Catalog> own : each.values()) {
+            boolean has = false;
+            for (Catalog cat : own) has |= asked.contains(cat.id);
+            if (!has) {
+                out.addAll(forTab(own, 1, asked, 3));
+                out.addAll(forTab(own, 2, asked, 3));
+            }
+            for (Catalog cat : mixed) if (cat.at == own.get(0).at) out.add(cat);
         }
         return out;
     }
@@ -634,9 +770,9 @@ public final class M3Data {
         List<List<Item>> lists = new ArrayList<>();
         for (Catalog want : from) {
             Catalog cat = want;
-            List<Item> l = xperience(c, cat.type, cat.id, cached);
+            List<Item> l = xperience(c, cat, cached);
             Catalog other = l.isEmpty() ? firstOf(catalogs(c), cat.type) : null;
-            if (other != null) l = xperience(c, (cat = other).type, cat.id, cached);
+            if (other != null) l = xperience(c, cat = other, cached);
             for (Item it : l) it.chip = (cat.name + " · " + (tabFor(cat.type) == 1 ? "movie" : "show")).toUpperCase(Locale.ROOT);
             lists.add(l);
         }
@@ -698,7 +834,7 @@ public final class M3Data {
     }
 
     static boolean genresFresh(Context c) {
-        for (String[] g : GENRES) if (!fresh(c, "movie", "genre_" + g[0] + "_movies")) return false;
+        for (String[] g : GENRES) if (!fresh(c, new Catalog("movie", "genre_" + g[0] + "_movies", g[1]))) return false;
         return true;
     }
 
@@ -758,7 +894,7 @@ public final class M3Data {
     }
 
     private static List<Item> sampleContinue(Context c) {
-        List<Item> src = xperience(c, "series", "recs_series_for_you");
+        List<Item> src = xperience(c, "series", "recs_series_for_you", false);
         List<Item> out = new ArrayList<>();
         float[] p = {.72f, .38f, .15f, .88f, .55f, .3f};
         for (int i = 0; i < Math.min(6, src.size()); i++) {
@@ -789,7 +925,7 @@ public final class M3Data {
     public static List<Row> youtube(Context c, int maxRows) {
         if (demo(c)) {
             Row r = new Row("YouTube · Subscriptions (sample)", LAND);
-            r.items = xperience(c, "movie", "trending_movies");
+            r.items = xperience(c, "movie", "trending_movies", false);
             List<Row> l = new ArrayList<>();
             if (!r.items.isEmpty()) l.add(r);
             return l;
@@ -1163,13 +1299,7 @@ public final class M3Data {
                 : appLabel(c, what.substring(TL_APP.length()));
     }
 
-    public static void clearXperience(Context c) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_XP).apply();
-        clearXpCache(c);
-        bumpSettings(c);
-    }
-
-    /** Catalogs cached from the old link would show for up to an hour: drop them when the link changes. */
+    /** Catalogs cached from the old links would show for up to an hour: drop them when the links change. */
     private static void clearXpCache(Context c) {
         File[] old = new File(c.getCacheDir(), "xp").listFiles();
         if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored

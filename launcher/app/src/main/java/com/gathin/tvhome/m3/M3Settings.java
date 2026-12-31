@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -31,6 +32,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -47,7 +49,7 @@ import java.util.function.IntConsumer;
 public class M3Settings extends Activity {
 
     private static final int MAIN = 0, LIVE_APPS = 1, XPERIENCE = 2, TOP_LEFT = 3, ASSISTANT = 4, UPDATE = 5, HOME_APPS = 6, WEATHER = 7, PANEL = 8,
-            BUTTONS = 9, LEARN = 10, BUTTON = 11, TARGET = 12;
+            BUTTONS = 9, LEARN = 10, BUTTON = 11, TARGET = 12, ADDON = 13, ADDON_NAME = 14;
     /** Opens at the top left button's choices (holding OK on it). */
     static final String EXTRA_TOP_LEFT = "top_left";
     /** Opens at the apps in For you's row; Back then returns to Home. */
@@ -66,8 +68,11 @@ public class M3Settings extends Activity {
     private RemoteButtons.Button button;
     private boolean pickingHold;
     private M3Remote remote;
+    /** Add-ons: the one being set up, by its place in the list. */
+    private int addonAt;
     /** Hears from Android's installer about an update. */
     private BroadcastReceiver installing;
+    private M3Update.Release offered;
     private M3Rows rows;
 
     @Override
@@ -90,8 +95,20 @@ public class M3Settings extends Activity {
                 if (page == BUTTONS && !isDestroyed() && focusedIndex() <= 1) showButtons(null, null);
             }, 1200);
         }
+        if (page == UPDATE && installing != null) checkInstall(offered);
         if (page == LEARN) showButtons("If that button opened something, the TV answers it before any app can see it, so "
                 + "it can't be changed here.", null);
+    }
+
+    /**
+     * Back from Android's installer. Without the permission to install, it can close without a word to us, or ask for ever
+     * on a TV that saved the permission for its second user (#2 on GitHub).
+     */
+    private void checkInstall(M3Update.Release release) {
+        main.postDelayed(() -> {
+            if (page == UPDATE && installing != null && !busy && hasWindowFocus() && !M3Update.allowed(this))
+                updateSaid(M3Update.BLOCKED, release);
+        }, 1000);
     }
 
     @Override
@@ -114,6 +131,8 @@ public class M3Settings extends Activity {
         if (page == LEARN || page == BUTTON) showButtons(null, button);
         else if (page == TARGET && RemoteButtons.find(RemoteButtons.all(this), button.key, button.scan) != null) showButton();
         else if (page == TARGET) showButtons(null, null);         // a new button nothing was picked for
+        else if (page == ADDON) showXperience(addonAt);
+        else if (page == ADDON_NAME) showAddon(addonAt, 2);
         else if (page != MAIN) showMain(mainFocus);
         else super.onBackPressed();
     }
@@ -402,9 +421,12 @@ public class M3Settings extends Activity {
 
     private void sourcesSection() {
         section("Sources");
-        row(R.drawable.m3_ic_search, "Xperience", M3Data.hasXperience(this) ? "Connected" : "Not connected",
-                "Your Xperience add-on picks the For you rows, the Movies and Shows tabs, and powers search.",
-                () -> { mainFocus = focusedIndex(); showXperience(); }, null);
+        int addons = M3Data.addons(this).size();
+        row(R.drawable.m3_ic_search, "Xperience", addons > 1 ? addons + " add-ons" : M3Data.hasXperience(this) ? "Connected"
+                        : addons == 1 ? "Off" : "Not connected",
+                "Your Xperience add-on picks the For you rows, the Movies and Shows tabs, and powers search. You can add "
+                + "more than one, and other Stremio add-ons with lists.",
+                () -> { mainFocus = focusedIndex(); showXperience(0); }, null);
         String nuvio = M3Data.nuvio(this);
         List<ComponentName> nuvios = M3Data.nuvios(this);
         if (nuvios.size() > 1) {
@@ -876,6 +898,7 @@ public class M3Settings extends Activity {
                     status.setText("Opening Android's installer…");
                     busy = false;
                     stopListening();
+                    offered = release;
                     try {
                         installing = M3Update.install(this, apk, m -> updateSaid(m, release));
                     } catch (IOException | RuntimeException e) {
@@ -892,6 +915,7 @@ public class M3Settings extends Activity {
 
     private void updateSaid(String message, M3Update.Release release) {
         busy = false;
+        stopListening();                              // heard: coming back later has nothing more to say
         if (!isFinishing() && !isDestroyed()) showUpdate(message, release);
     }
 
@@ -1008,41 +1032,119 @@ public class M3Settings extends Activity {
 
     // ------------------------------------------------------------------ Xperience
 
-    private void showXperience() {
-        boolean has = M3Data.hasXperience(this);
-        clear(XPERIENCE, "Xperience", "Paste your add-on's link: it ends in /manifest.json. The Google TV app on your "
-                + "phone has a keyboard, so you can paste it from there." + (has ? " Your current link stays until a "
-                + "new one is checked." : ""));
-        EditText field = field(has ? "A new link, https://…/manifest.json" : "https://…/manifest.json",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        Runnable connect = () -> {
-            String url = field.getText().toString().trim();
-            if (!url.startsWith("https://") || !url.endsWith("/manifest.json")) {
-                status.setText("That doesn't look like an add-on link: it starts with https:// and ends in /manifest.json.");
-                return;
-            }
-            busy = true;
-            status.setText("Checking the link…");
+    /** focus: the add-on to focus, by its place in the list. */
+    private void showXperience(int focus) {
+        List<Addons.Addon> all = M3Data.addons(this);
+        List<String> names = Addons.names(all);
+        clear(XPERIENCE, "Xperience", (all.isEmpty() ? "" : "Pick an add-on to move it, turn it off or remove it.\n\n")
+                + (all.size() < Addons.MAX ? "To " + (all.isEmpty() ? "connect one" : "add another") + ", paste its link: it "
+                + "ends in /manifest.json. The Google TV app on your phone has a keyboard, so you can paste it from there."
+                : "M3 Home can use " + Addons.MAX + " add-ons. Remove one to add another."));
+        if (!all.isEmpty()) section("Your add-ons");
+        for (int i = 0; i < all.size(); i++) {
+            int at = i;
+            row(R.drawable.m3_ic_search, names.get(i), all.get(i).on ? "On" : "Off", null, () -> showAddon(at, 0), null);
+        }
+        if (all.size() < Addons.MAX) {
+            if (!all.isEmpty()) section("Add another");
+            EditText field = field("https://…/manifest.json", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            Runnable connect = () -> connect(field.getText().toString().trim());
+            M3Rows.onDone(field, connect);
+            row(R.drawable.m3_ic_next, "Connect", null, null, connect, null);
+            if (all.isEmpty()) { rows.round(); field.requestFocus(); return; }
+        }
+        focusRow(1 + Math.max(0, Math.min(focus, all.size() - 1)));      // after the heading
+    }
+
+    private void connect(String url) {
+        if (!Addons.valid(url)) {
+            status.setText("That doesn't look like an add-on link: it starts with https:// and ends in /manifest.json.");
+            return;
+        }
+        busy = true;
+        status.setText("Checking the link…");
+        io.execute(() -> {
+            String name = M3Setup.addonName(url);            // never logs the link: it's the person's own
+            main.post(() -> {
+                busy = false;
+                if (isFinishing()) return;
+                if (name == null) { status.setText("That link didn't answer as an add-on. Check it and try again."); return; }
+                List<Addons.Addon> all = Addons.with(M3Data.addons(this), url, name);
+                M3Data.setAddons(this, all);
+                if (all.size() == 1) {
+                    Toast.makeText(this, "Xperience connected", Toast.LENGTH_SHORT).show();
+                    showMain(mainFocus);
+                    return;
+                }
+                int at = 0;
+                while (!all.get(at).link.equals(url)) at++;
+                showXperience(at);
+                status.setText(Addons.names(all).get(at) + " connected.");
+            });
+        });
+    }
+
+    private void showAddon(int at, int focus) {
+        List<Addons.Addon> all = M3Data.addons(this);
+        Addons.Addon a = all.get(at);
+        addonAt = at;
+        clear(ADDON, Addons.names(all).get(at), "Its rows show on For you, Movies and Shows, and search asks it too.\n\nThe first "
+                + "add-on that has a list, such as Trending, fills M3 Home's own row for it.");
+        section("Add-on");
+        M3Switch sw = new M3Switch(this, a.on);
+        row(R.drawable.m3_ic_movie, "Use this add-on", null, sw, "Off keeps the link on this TV without asking the add-on for "
+                + "anything.", () -> {
+            List<Addons.Addon> now = M3Data.addons(this);
+            Addons.Addon was = now.get(at);
+            now.set(at, new Addons.Addon(was.link, was.name, !was.on));
+            M3Data.setAddons(this, now);
+            sw.set(!was.on);
+        }, null);
+        row(R.drawable.m3_ic_font, "Name", null, "What it's called here and next to its rows.", () -> showAddonName(at), null);
+        if (all.size() > 1) row(R.drawable.m3_ic_move, "Order", at + 1 + " of " + all.size(), "Left and Right move it earlier or "
+                + "later.", () -> { }, by -> {
+            int to = at + by;
+            if (to < 0 || to >= all.size()) return;
+            List<Addons.Addon> now = M3Data.addons(this);
+            Collections.swap(now, at, to);
+            M3Data.setAddons(this, now);
+            showAddon(to, 3);
+        });
+        row(R.drawable.m3_ic_delete, "Remove", null, "Takes the add-on and its link off this TV." + (all.size() == 1
+                ? " For you then shows Continue watching, your apps and YouTube only." : ""), () -> {
+            List<Addons.Addon> now = M3Data.addons(this);
+            now.remove(at);
+            M3Data.setAddons(this, now);
+            Toast.makeText(this, "Add-on removed", Toast.LENGTH_SHORT).show();
+            if (now.isEmpty()) showMain(mainFocus); else showXperience(at);
+        }, null);
+        focusRow(Math.max(1, focus));
+    }
+
+    private void showAddonName(int at) {
+        List<Addons.Addon> all = M3Data.addons(this);
+        String link = all.get(at).link, name = Addons.names(all).get(at);
+        clear(ADDON_NAME, "Name", "What " + name + " is called on this TV. Leave it empty to use the add-on's own name.");
+        EditText field = field("The add-on's own name", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Addons.MAX_NAME)});
+        field.setText(name);
+        field.setSelection(field.length());
+        Runnable save = () -> {
+            busy = true;                                      // its own name may have to be asked for
+            String typed = field.getText().toString().trim();
             io.execute(() -> {
-                boolean ok = M3Setup.looksLikeAddon(url);        // never logs the link: it's the person's own
+                String own = typed.isEmpty() ? M3Setup.addonName(link) : null;
                 main.post(() -> {
                     busy = false;
                     if (isFinishing()) return;
-                    if (!ok) { status.setText("That link didn't answer as an add-on. Check it and try again."); return; }
-                    M3Data.setXperience(this, url);
-                    Toast.makeText(this, "Xperience connected", Toast.LENGTH_SHORT).show();
-                    showMain(mainFocus);
+                    M3Data.nameAddon(this, link, own == null ? typed : own);
+                    M3Data.bumpSettings(this);                // Home shows it next to the rows
+                    showAddon(at, 2);
                 });
             });
         };
-        M3Rows.onDone(field, connect);
-        row(R.drawable.m3_ic_next, "Connect", null, null, connect, null);
-        if (has) row(R.drawable.m3_ic_delete, "Remove link", null, "Takes Xperience off this TV. For you then "
-                + "shows Continue watching, your apps and YouTube only.", () -> {
-            M3Data.clearXperience(this);
-            Toast.makeText(this, "Xperience removed", Toast.LENGTH_SHORT).show();
-            showMain(mainFocus);
-        }, null);
+        M3Rows.onDone(field, save);
+        row(R.drawable.m3_ic_next, "Save", null, null, save, null);
         rows.round();
         field.requestFocus();
     }

@@ -95,6 +95,18 @@ final class M3Update {
         Failed(String message) { super(message); }
     }
 
+    /** When Android won't let this copy install anything, even after the person said yes. */
+    static final String BLOCKED = "The TV hasn't allowed M3 Home to install apps. If you did allow it and this comes back, the TV "
+            + "saved it for a second user: install the update with the Downloader app instead, code 3199335.";
+
+    static boolean allowed(Context c) {
+        try {
+            return c.getPackageManager().canRequestPackageInstalls();
+        } catch (RuntimeException e) {
+            return true;                              // can't tell: say nothing about it
+        }
+    }
+
     static String installed(Context c) {
         try {
             return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
@@ -211,7 +223,7 @@ final class M3Update {
                         said.accept("This TV didn't open its installer.");
                     }
                 } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
-                    said.accept("The update wasn't installed.");
+                    said.accept(allowed(app) ? "The update wasn't installed." : BLOCKED);
                 } else if (status == PackageInstaller.STATUS_FAILURE_CONFLICT
                         || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
                     said.accept("Android refused the update: this copy of M3 Home was built or signed differently.");

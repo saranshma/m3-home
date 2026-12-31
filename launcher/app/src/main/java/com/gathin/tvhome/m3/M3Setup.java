@@ -26,11 +26,7 @@ import com.gathin.tvhome.HomeKeyService;
 import com.gathin.tvhome.R;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.ConnectException;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -343,26 +339,27 @@ public class M3Setup extends Activity {
     private void xperience() {
         rowsPage(stepChip(3), "Connect\nXperience", "Your Xperience add-on picks the movies and shows on For you, and "
                 + "powers search. Paste your add-on's link: it ends in /manifest.json. Tip: the Google TV app on your "
-                + "phone has a keyboard, so you can paste it from there.", R.drawable.m3_ic_search);
+                + "phone has a keyboard, so you can paste it from there."
+                + (M3Data.addons(this).size() > 1 ? " A new link takes your first add-on's place." : ""), R.drawable.m3_ic_search);
         EditText field = M3Rows.field(this, "https://…/manifest.json",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         rows.section("Your add-on's link");
         rows.list.addView(field, new LinearLayout.LayoutParams(-1, u(38)));
         Runnable connect = () -> {
             String url = field.getText().toString().trim();
-            if (!url.startsWith("https://") || !url.endsWith("/manifest.json")) {
+            if (!Addons.valid(url)) {
                 status("That doesn't look like an add-on link: it starts with https:// and ends in /manifest.json.", true);
                 return;
             }
             busy = true;
             status("Checking the link…", false);
             io.execute(() -> {
-                boolean ok = looksLikeAddon(url);
+                String name = addonName(url);
                 main.post(() -> {
                     busy = false;
                     if (isFinishing()) return;
-                    if (!ok) { status("That link didn't answer as an add-on. Check it and try again.", true); return; }
-                    M3Data.setXperience(this, url);
+                    if (name == null) { status("That link didn't answer as an add-on. Check it and try again.", true); return; }
+                    M3Data.setXperience(this, url, name);
                     show(HOME);
                 });
             });
@@ -373,27 +370,8 @@ public class M3Setup extends Activity {
         rowsDone(0);
     }
 
-    /** Fetches the manifest once to check it's a Stremio add-on. The link is the person's own: never logged. */
-    static boolean looksLikeAddon(String url) {
-        HttpURLConnection c = null;
-        try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(8000);
-            if (c.getResponseCode() != 200) return false;
-            try (InputStream in = c.getInputStream()) {
-                byte[] buf = new byte[64 * 1024];
-                int n = 0, r;
-                while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
-                String s = new String(buf, 0, n, StandardCharsets.UTF_8);
-                return s.contains("\"catalogs\"") || s.contains("\"resources\"");
-            }
-        } catch (IOException | RuntimeException e) {
-            return false;
-        } finally {
-            if (c != null) c.disconnect();
-        }
-    }
+    /** Fetches the manifest once: the add-on's name, or null when it isn't one. The link is the person's own: never logged. */
+    static String addonName(String url) { return Addons.nameIn(M3Data.fetch(url)); }
 
     // ------------------------------------------------------------------ Home
 

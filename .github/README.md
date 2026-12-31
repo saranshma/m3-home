@@ -26,7 +26,7 @@ movie or show and it opens there, with the sources you've set up yourself.
 - **Trailers** can play behind the title at the top, muted or with sound. They are off until you turn them on, come from
   YouTube and use more memory, so leave them off on a slow TV.
 - **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on, including the
-  rows you added yourself.
+  rows you added yourself. You can connect up to four add-ons, name them and choose their order.
 - **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV and Nuvio + IPTV
   also give a Recent channels row, and Nuvio + IPTV adds your favourites and the live sports on your channels.
 - **Your apps** are the ones you choose, in your order, as wide banners or round icons. The one
@@ -124,7 +124,7 @@ If your assistant can't clone the repo, open [the full prompt](../docs/m3-home/P
 
 There are no accounts, analytics or ads in M3 Home. This is what it uses the network for:
 
-- your Xperience add-on, for its lists and your searches;
+- your Xperience add-on, and any others you connect, for their lists and your searches;
 - the image hosts named by your add-on and apps, for posters and thumbnails;
 - `images.metahub.space`, for logos and artwork. It receives a title's public IMDb number;
 - GitHub, once a day while Home is on screen, to see if there is a newer version. It is told nothing about you or the

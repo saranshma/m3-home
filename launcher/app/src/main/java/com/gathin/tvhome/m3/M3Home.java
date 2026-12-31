@@ -573,7 +573,7 @@ public class M3Home extends Activity {
         }
         String url = i.getStringExtra("xperience_url");
         if (url != null) {
-            boolean ok = M3Data.setXperience(this, url.trim());
+            boolean ok = M3Data.setXperience(this, url.trim(), "");
             i.removeExtra("xperience_url");
             Toast.makeText(this, ok ? "Xperience connected" : "That doesn't look like an add-on manifest link", Toast.LENGTH_LONG).show();
             changed |= ok;
@@ -1505,19 +1505,11 @@ public class M3Home extends Activity {
     }
 
     /**
-     * For you: the add-on's mixed lists (neither only movies nor only shows). An add-on with none of the lists For
-     * you asks for by id gives its first few rows here too, so the page isn't left with apps alone.
+     * For you: the add-ons' mixed lists (neither only movies nor only shows), and a few rows of an add-on that has none
+     * of the lists For you asks for by id, so the page isn't left with apps alone.
      */
     private void addOwnForYou(Page gen) {
-        addOwn(gen, all -> {
-            if (all == null) return null;
-            Set<String> skip = new HashSet<>(FOR_YOU_IDS);
-            List<M3Data.Catalog> l = M3Data.forTab(all, 0, skip, OWN_ROWS);
-            for (M3Data.Catalog c : all) if (skip.contains(c.id)) return l;
-            l.addAll(0, M3Data.forTab(all, 2, skip, 3));
-            l.addAll(0, M3Data.forTab(all, 1, skip, 3));
-            return l;
-        }, null);
+        addOwn(gen, all -> all == null ? null : M3Data.forYou(all, new HashSet<>(FOR_YOU_IDS), OWN_ROWS), null);
     }
 
     /** Adds the rows pick chooses from the add-on's catalogs, where they stand now, once its manifest is read. */
@@ -1527,10 +1519,12 @@ public class M3Home extends Activity {
         M3Work.run(M3Work.DATA, () -> {
             if (gone(gen)) return;
             List<M3Data.Catalog> got = pick.apply(M3Data.catalogs(this));
+            boolean unreadAddon = M3Data.unread(this);
             main.post(() -> {
                 if (gone(gen)) return;
                 int at = gen.rows.indexOf(placeholder);
                 if (at < 0) return;
+                gen.gaps |= unreadAddon;
                 gen.rows.remove(at);
                 if (gen == page) rowsAdapter.notifyItemRemoved(at);
                 if (got == null) {
@@ -1541,13 +1535,14 @@ public class M3Home extends Activity {
                     return;
                 }
                 List<Row> added = new ArrayList<>();
-                for (M3Data.Catalog c : got) added.add(new Row(c.name, M3Data.TITLE));
+                for (M3Data.Catalog c : got) {
+                    Row r = new Row(c.name, M3Data.TITLE);
+                    r.note = c.source;
+                    added.add(r);
+                }
                 gen.rows.addAll(at, added);
                 if (gen == page) rowsAdapter.notifyItemRangeInserted(at, added.size());
-                for (int i = 0; i < got.size(); i++) {
-                    M3Data.Catalog c = got.get(i);
-                    loadTitles(gen, added.get(i), c.type, c.id, 0);
-                }
+                for (int i = 0; i < got.size(); i++) loadTitles(gen, added.get(i), got.get(i), 0);
             });
         });
     }
@@ -1717,13 +1712,13 @@ public class M3Home extends Activity {
     /** A row of the add-on's titles; most: how many at most, 0 for all. */
     private Row addTitles(Page gen, String title, String type, String catalog, int most) {
         Row r = newRow(gen, title, M3Data.TITLE);
-        loadTitles(gen, r, type, catalog, most);
+        loadTitles(gen, r, new M3Data.Catalog(type, catalog, title), most);
         return r;
     }
 
-    private void loadTitles(Page gen, Row r, String type, String catalog, int most) {
-        loadSaved(gen, r, () -> M3Data.fresh(this, type, catalog), cached -> {
-            List<Item> l = M3Data.xperience(this, type, catalog, cached);
+    private void loadTitles(Page gen, Row r, M3Data.Catalog catalog, int most) {
+        loadSaved(gen, r, () -> M3Data.fresh(this, catalog), cached -> {
+            List<Item> l = M3Data.xperience(this, catalog, cached);
             return most > 0 ? top(l, most) : l;
         });
     }
@@ -2148,7 +2143,7 @@ public class M3Home extends Activity {
         M3Work.run(M3Work.DATA, () -> {
             List<M3Data.Catalog> from = M3Data.heroCatalogs(heroSource);
             boolean fresh = true;
-            for (M3Data.Catalog c : from) fresh &= M3Data.fresh(this, c.type, c.id);
+            for (M3Data.Catalog c : from) fresh &= M3Data.fresh(this, c);
             List<Item> saved = M3Data.heroTitles(this, from, true);
             if (!saved.isEmpty()) main.post(() -> {
                 if (keepPage && heroItem != null && M3Data.sameTitles(watchItems, saved)) return;   // already there

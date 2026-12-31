@@ -204,7 +204,9 @@ if [ -n "$APK_FILE" ]; then APK=$APK_FILE; fi
 "$PY" -I ../tools/b64push.py "$APK" /data/local/tmp/tvhome.apk
 # Install on its own: in the batch below a failed install (e.g. "not enough space" on a full /data)
 # would not stop the stock launcher from being disabled.
-OUT=$("$PY" -I ../tools/tv.py 'pm install -r /data/local/tmp/tvhome.apk; rm -f /data/local/tmp/tvhome.apk')
+# --user 0: for every user, the TV's own permission page can change the other user's copy, and updating from inside
+# M3 Home then never gets its permission (saranshma/m3-home#2).
+OUT=$("$PY" -I ../tools/tv.py 'pm install --user 0 -r /data/local/tmp/tvhome.apk; rm -f /data/local/tmp/tvhome.apk')
 echo "$OUT"
 case "$OUT" in
   *Success*) ;;

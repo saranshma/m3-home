@@ -161,7 +161,9 @@ $apk = 'app\build\outputs\apk\release\app-release.apk'
 if ($ApkFile) { $apk = $ApkFile }
 & $py -I ..\tools\b64push.py $apk /data/local/tmp/tvhome.apk
 if ($LASTEXITCODE -ne 0) { throw 'APK upload failed' }
-$out = & $py -I ..\tools\tv.py 'pm install -r /data/local/tmp/tvhome.apk; rm -f /data/local/tmp/tvhome.apk'
+# --user 0: for every user, the TV's own permission page can change the other user's copy, and updating from inside
+# M3 Home then never gets its permission (saranshma/m3-home#2).
+$out = & $py -I ..\tools\tv.py 'pm install --user 0 -r /data/local/tmp/tvhome.apk; rm -f /data/local/tmp/tvhome.apk'
 Write-Host $out
 if ("$out" -match 'INSTALL_FAILED_OLDER_SDK') {
     # The preflight above missed it (getprop did not answer, or an APK built elsewhere): name the real cause.
