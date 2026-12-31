@@ -51,6 +51,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -577,6 +578,90 @@ public final class M3Data {
                         .setPackage(YOUTUBE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
         return null;
+    }
+
+    private static final Pattern VIDEO = Pattern.compile("[?&]v=([A-Za-z0-9_-]{6,20})$");
+    private static final Map<String, String> trailers = new ConcurrentHashMap<>();
+
+    /**
+     * The YouTube id of a title's trailer, or null. Continue watching comes without trailers: those are looked up by
+     * IMDb id at Cinemeta, Stremio's public list of titles (the logos come from the same people). May wait for the network.
+     */
+    static String trailerId(Item it) {
+        if (it.trailer != null) return videoId(it.trailer.getDataString());
+        String id = it.details == null ? null : imdbId(it.details.getStringExtra("contentId"));
+        if (id == null) return null;
+        String known = trailers.get(id);
+        if (known == null) {
+            String type = "movie".equals(it.details.getStringExtra("contentType")) ? "movie" : "series";
+            String json = fetch("https://v3-cinemeta.strem.io/meta/" + type + "/" + id + ".json");
+            if (json == null) return null;            // no network: asked again next time
+            known = "";
+            try {
+                JSONObject meta = new JSONObject(json).optJSONObject("meta");
+                Intent t = meta == null ? null : trailer(meta.optJSONArray("trailers"));
+                if (t != null) known = String.valueOf(videoId(t.getDataString()));
+            } catch (JSONException e) { /* none */ }
+            trailers.put(id, known);
+        }
+        return known.isEmpty() ? null : known;
+    }
+
+    static String videoId(String link) {
+        Matcher m = VIDEO.matcher(link == null ? "" : link);
+        return m.find() ? m.group(1) : null;
+    }
+
+    // ---------------- the top of For you ----------------
+
+    /** Launcher settings: what the top of For you shows. */
+    static final String HERO_SOURCE = "hero_source";
+    static final int HERO_CONTINUE = 0, HERO_TRENDING = 1, HERO_TOP = 2;
+    private static final int HERO_TITLES = 10;
+
+    /** Continue watching without an add-on to ask. */
+    static int heroSource(Context c) { return hasXperience(c) ? optInt(c, HERO_SOURCE, HERO_CONTINUE) : HERO_CONTINUE; }
+
+    /** The catalogs behind it, movies then shows. */
+    static List<Catalog> heroCatalogs(int source) {
+        String id = source == HERO_TOP ? "snoak_top100" : "trending", name = source == HERO_TOP ? "Top 100" : "Trending";
+        return Arrays.asList(new Catalog("movie", id + "_movies", name), new Catalog("series", id + "_series", name));
+    }
+
+    /** Their titles in turn. An add-on that has nothing under one of them (its manifest needn't say) gives the first list
+     *  of that type it does have. */
+    static List<Item> heroTitles(Context c, List<Catalog> from, boolean cached) {
+        List<List<Item>> lists = new ArrayList<>();
+        for (Catalog want : from) {
+            Catalog cat = want;
+            List<Item> l = xperience(c, cat.type, cat.id, cached);
+            Catalog other = l.isEmpty() ? firstOf(catalogs(c), cat.type) : null;
+            if (other != null) l = xperience(c, (cat = other).type, cat.id, cached);
+            for (Item it : l) it.chip = (cat.name + " · " + (tabFor(cat.type) == 1 ? "movie" : "show")).toUpperCase(Locale.ROOT);
+            lists.add(l);
+        }
+        return inTurn(lists, HERO_TITLES);
+    }
+
+    static Catalog firstOf(List<Catalog> own, String type) {
+        List<Catalog> l = own == null ? Collections.emptyList() : forTab(own, tabFor(type), Collections.emptySet(), 1);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** One from each list in turn, best first, at most max. */
+    static <T> List<T> inTurn(List<List<T>> lists, int max) {
+        List<T> out = new ArrayList<>();
+        boolean more = true;
+        for (int i = 0; more; i++) {
+            more = false;
+            for (List<T> l : lists) {
+                if (i >= l.size()) continue;
+                if (out.size() == max) return out;
+                out.add(l.get(i));
+                more = true;
+            }
+        }
+        return out;
     }
 
     private static String genres(Object g) {

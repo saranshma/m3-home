@@ -22,6 +22,9 @@ movie or show and it opens there, with the sources you've set up yourself.
 
 - **Continue watching** from [Nuvio](https://nuvio.tv) (the Google Play version, the GitHub version or a fork) fills the top of the screen, with each title's own artwork
   and logo. Left and Right change the title, OK resumes it, and holding OK opens more choices.
+  Or fill it with Trending or the Top 100 from your add-on, and Continue watching becomes a row under your apps.
+- **Trailers** can play behind the title at the top, muted or with sound. They are off until you turn them on, come from
+  YouTube and use more memory, so leave them off on a slow TV.
 - **Movies, shows and typed search** come from your own [Xperience](https://xperience-app.com) add-on, including the
   rows you added yourself.
 - **Live TV** opens the apps you pick, such as TiviMate or Sparkle TV. Sparkle TV and Nuvio + IPTV
@@ -128,7 +131,10 @@ There are no accounts, analytics or ads in M3 Home. This is what it uses the net
   TV beyond what any request shows, such as your IP address. Turn it off under Launcher settings > About > Check
   automatically;
 - [Open-Meteo](https://open-meteo.com/), only if you turn on the weather. It receives the town you search for, then that
-  town's position to about a kilometre, once an hour while Home is on screen.
+  town's position to about a kilometre, once an hour while Home is on screen;
+- YouTube, only if you turn on trailers. They play in YouTube's own embedded player, which connects to Google, may show an
+  ad and may store data on the TV. For Continue watching titles, `v3-cinemeta.strem.io` (Stremio's public list of titles) is
+  asked for the trailer, and receives the title's public IMDb number.
 
 Your Xperience link is private: anyone who has it can use your add-on. M3 Home keeps it in its own storage on the
 TV and doesn't log it. Don't post it in an issue or a screenshot.

@@ -34,6 +34,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.media.AudioManager;
 import android.media.session.MediaController;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
@@ -206,6 +207,8 @@ public class M3Home extends Activity {
         List<Row> many;
         /** A row had nothing, perhaps for want of a network: worth asking again sooner. */
         boolean gaps;
+        /** Reads the Continue watching row again, on a page that has one. */
+        Runnable watching;
         volatile boolean kept;
     }
     private final Page[] pages = new Page[TABS.length];
@@ -240,7 +243,10 @@ public class M3Home extends Activity {
     /** False while the hero shows a card picked by focus: its artwork shows, but the colours stay the hero's. */
     private boolean backdropSeeds = true, focusPick;
     private final Row continueRow = new Row("Continue watching", M3Data.CONTINUE);
-    /** Nuvio's Continue watching; continueRow is Now Playing (when something plays) followed by these. */
+    /** What the top of For you shows (M3Data.HERO_...). */
+    private int heroSource;
+    /** The hero's titles: Nuvio's Continue watching, or the add-on's Trending or Top 100 (heroSource). continueRow is Now
+     *  Playing (when something plays) followed by these. */
     private List<Item> watchItems = new ArrayList<>();
     /** Now Playing: what Android's media sessions report (Spotify and others), as the hero's first page. */
     private NowPlaying nowPlaying;
@@ -275,9 +281,73 @@ public class M3Home extends Activity {
     /** Now Playing holds the hero while something plays. Paused, it is a page like the others. */
     private boolean playingShown() { return heroItem == nowItem && nowPlaying != null && nowPlaying.playing; }
 
-    /** Continue watching turns its page every 10 s while nobody is on its buttons. */
+    // Trailers in the hero (Launcher settings). player is null while they are off.
+    private int trailers;
+    private HeroTrailer player;
+    /** Looking up whether the title has one. */
+    private boolean trailerAsked;
+    /** How many more may start before somebody presses a button: Home left alone goes quiet, and the TV can sleep. */
+    private int trailersLeft = TRAILERS;
+    private static final int TRAILERS = 3, TRAILER_WAIT_MS = 3000;
+    private final Runnable trailerStart = this::startTrailer;
+
+    /** The hero shows another title, or is back: its trailer comes once it has been there a moment. */
+    private void trailerSoon() {
+        if (player == null) return;
+        trailerStop();
+        if (inFront && heroShown) main.postDelayed(trailerStart, TRAILER_WAIT_MS);
+    }
+
+    private void trailerStop() {
+        if (player == null) return;
+        main.removeCallbacks(trailerStart);
+        trailerAsked = false;
+        player.stop();
+    }
+
+    private void startTrailer() {
+        Item it = heroItem;
+        if (!trailerFits(it) || trailersLeft <= 0) return;
+        trailerAsked = true;
+        M3Work.run(M3Work.DATA, () -> {
+            String id = M3Data.trailerId(it);
+            main.post(() -> {
+                if (!trailerAsked || it != heroItem) return;          // another title by now
+                trailerAsked = false;
+                if (id == null || !trailerFits(it)) return;
+                trailersLeft--;
+                player.play(id, trailers == HeroTrailer.SOUND);
+            });
+        });
+    }
+
+    /** Never over music or a programme that is playing, nor on the search page. */
+    private boolean trailerFits(Item it) {
+        return player != null && inFront && heroShown && it != null && it != nowItem && !it.channelLogo && genre != SEARCH
+                && !(nowPlaying != null && nowPlaying.active() && nowPlaying.playing)
+                && !getSystemService(AudioManager.class).isMusicActive();
+    }
+
+    /** It ended (or couldn't play): on to the next page, if pages turn by themselves. */
+    private void trailerEnded() {
+        main.removeCallbacks(heroAdvance);
+        if (advanceMs > 0 && inFront) main.post(heroAdvance);
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        trailersLeft = TRAILERS;
+    }
+
+    /** The hero turns its page every few seconds while nobody is on its buttons. */
     private final Runnable heroAdvance = new Runnable() {
         @Override public void run() {
+            if (player != null && (trailerAsked || player.busy())) {   // trailerEnded() goes on from here
+                main.removeCallbacks(this);
+                main.postDelayed(this, 1000);
+                return;
+            }
             View f = getCurrentFocus();
             boolean menuOpen = inputsMenu != null && inputsMenu.isShowing() || appMenu != null && appMenu.isShowing();
             if (pinnedHero() && heroShown && !menuOpen && continueRow.items.size() > 1
@@ -330,6 +400,8 @@ public class M3Home extends Activity {
         M3Style.seed(fixedAccent ? accent : M3Style.seedHue);
         windowColor.setColor(M3Style.surface);
         advanceMs = M3Data.optInt(this, "hero_advance", 10) * 1000;
+        trailers = HeroTrailer.possible(this) ? M3Data.optInt(this, HeroTrailer.KEY, HeroTrailer.OFF) : HeroTrailer.OFF;
+        heroSource = M3Data.heroSource(this);
         nowEnabled = M3Data.opt(this, "now_playing", true);
         logosOn = M3Data.opt(this, "hero_logos", true);
         // Sharp: the hero art at screen pixels. Balanced: three quarters of that, quicker page turns.
@@ -368,6 +440,8 @@ public class M3Home extends Activity {
         main.removeCallbacks(heroAdvance);
         if (advanceMs > 0) main.postDelayed(heroAdvance, advanceMs);
         startNowPlaying();
+        trailersLeft = TRAILERS;
+        trailerSoon();
         main.removeCallbacks(mediaTick);
         main.post(mediaTick);
         // A Nuvio installed or removed meanwhile: the titles on screen would open the wrong one.
@@ -394,12 +468,15 @@ public class M3Home extends Activity {
         main.removeCallbacks(tick);
         main.removeCallbacks(heroAdvance);
         main.removeCallbacks(mediaTick);
+        trailerStop();
+        if (player != null) player.release();         // its memory goes to the app being opened
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
         if (nowPlaying != null) nowPlaying.stop();
+        if (player != null) player.release();
         // Whatever is still on its way finds nobody here, and nothing keeps this screen in memory.
         root.getViewTreeObserver().removeOnGlobalFocusChangeListener(focusListener);
         dropPages();
@@ -521,6 +598,10 @@ public class M3Home extends Activity {
             // smaller picture is what keeps the page-turn cross-fade (two pictures blended) inside a frame.
             root.addView(fullBg, new FrameLayout.LayoutParams(-1, u(FULL_H)));
         }
+        if (full && trailers != HeroTrailer.OFF) {
+            player = new HeroTrailer(this, fullBg, true, u(960), 0, this::trailerEnded);
+            root.addView(player, new FrameLayout.LayoutParams(-1, u(FULL_H)));
+        }
 
         // Everything under the top bar: the hero card, and the rows, which slide up into its place once you move
         // past the first row. Clipped at the top so the hero slides out under the top bar, not over it.
@@ -547,6 +628,10 @@ public class M3Home extends Activity {
         bg = new View(this);
         heroCard.addView(bg, new FrameLayout.LayoutParams(u(ART_W), -1, Gravity.END));
         if (full) bg.setVisibility(View.GONE);
+        else if (trailers != HeroTrailer.OFF) {
+            player = new HeroTrailer(this, bg, false, u(ART_W), u(28), this::trailerEnded);
+            heroCard.addView(player, new FrameLayout.LayoutParams(u(ART_W), -1, Gravity.END));
+        }
         dots = new Dots(this);
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(u(90), u(7), Gravity.END | Gravity.BOTTOM);
         dlp.setMargins(0, 0, u(26), u(full ? 20 : 32));   // level with the button
@@ -1285,7 +1370,8 @@ public class M3Home extends Activity {
         boolean xp = M3Data.hasXperience(this);
         switch (t) {
             case 0:
-                // Continue watching lives in the hero card (see loadContinue()); the rows start with the apps.
+                // Continue watching lives in the hero card (see loadContinue()); the rows start with the apps. With other
+                // titles in the hero it is the row under them.
                 continueRow.items = null;
                 heroPage = 0;
                 loadContinue(gen, false);
@@ -1303,6 +1389,7 @@ public class M3Home extends Activity {
                     l.add(more);
                     return l;
                 }).note = "Hold OK to change";
+                if (heroSource != M3Data.HERO_CONTINUE) addWatching(gen);
                 if (xp) {                             // each can be hidden in Launcher settings
                     if (row("row_movies")) addTitles(gen, "For you · Movies", "movie", "recs_movies_for_you", 0).note = "Picked by Xperience";
                     if (row("row_shows")) addTitles(gen, "For you · Shows", "series", "recs_series_for_you", 0).note = "Picked by Xperience";
@@ -1594,6 +1681,7 @@ public class M3Home extends Activity {
     }
 
     private void showPage(Page p) {
+        trailerStop();
         page = p;
         rows = p.rows;
         focusedRow = -1;
@@ -1769,7 +1857,47 @@ public class M3Home extends Activity {
     }
 
     private void refreshContinueWatching() {
-        if (tab == 0 && genre == null) loadContinue(page, true);
+        if (tab != 0 || genre != null) return;
+        loadContinue(page, true);
+        if (page.watching != null) page.watching.run();
+    }
+
+    /** Continue watching as a row, while the hero shows something else. It comes and goes with what Nuvio has. */
+    private void addWatching(Page gen) {
+        Row r = newRow(gen, "Continue watching", M3Data.CONTINUE);
+        int at = gen.rows.indexOf(r);
+        gen.watching = () -> M3Work.run(M3Work.DATA, () -> {
+            if (gone(gen)) return;
+            List<Item> l = M3Data.nuvioContinue(this);
+            main.post(() -> { if (!gone(gen)) fillWatching(gen, r, at, l); });
+        });
+        gen.watching.run();
+        gen.again.add(gen.watching);
+    }
+
+    private void fillWatching(Page p, Row r, int at, List<Item> l) {
+        int i = p.rows.indexOf(r);
+        boolean on = p == page;
+        if (l.isEmpty()) {
+            if (i < 0) return;
+            p.rows.remove(i);
+            if (on) rowsAdapter.notifyItemRemoved(i);
+        } else if (i < 0) {
+            r.items = l;
+            i = Math.min(at, p.rows.size());
+            p.rows.add(i, r);
+            if (on) rowsAdapter.notifyItemInserted(i);
+        } else if (r.items == null || !M3Data.sameItems(r.items, l)) {
+            int was = r.items == null ? 0 : r.items.size();
+            r.items = l;
+            if (!on) return;
+            // Back from watching, the focus is on one of these cards: they change where they are, so it stays.
+            RecyclerView.ViewHolder h = rowsRv.findViewHolderForAdapterPosition(i);
+            if (was > 0 && h instanceof RowsAdapter.Holder && ((RowsAdapter.Holder) h).adapter.row == r)
+                ((RowsAdapter.Holder) h).adapter.resized(was, l.size());
+            else rowsAdapter.notifyItemChanged(i);
+        }
+        if (on && heroItem == null) maybeFirstHero();
     }
 
     // ------------------------------------------------------------------ now playing
@@ -1822,6 +1950,7 @@ public class M3Home extends Activity {
     private void onNowPlaying() {
         NowPlaying np = nowPlaying;
         boolean on = np.active();
+        if (on && np.playing) trailerStop();
         main.removeCallbacks(mediaTick);
         main.post(mediaTick);
         String key = on ? "media:" + np.pkg + "|" + np.title + "|" + np.artist + "|" + System.identityHashCode(np.art) : null;
@@ -1994,18 +2123,44 @@ public class M3Home extends Activity {
 
     /** Nuvio's Continue watching, shown one title at a time in the hero card. */
     private void loadContinue(Page gen, boolean keepPage) {
+        if (heroSource != M3Data.HERO_CONTINUE) { loadListed(gen, keepPage); return; }
         M3Work.run(M3Work.DATA, () -> {
             List<Item> l = M3Data.nuvioContinue(this);
-            main.post(() -> {
-                if (gen != page || tab != 0 || genre != null) return;
-                Item shown = heroItem;
-                watchItems = l;
-                rebuildContinue();
-                List<Item> all = continueRow.items;
-                if (all.isEmpty()) { maybeFirstHero(); return; }
-                if (!keepPage || heroPage >= all.size()) heroPage = 0;
-                if (shown == null || !keepPage || !String.valueOf(shown.title).equals(all.get(heroPage).title)) heroItem = null;
-                setHero(all.get(heroPage), continueRow);
+            main.post(() -> fillHero(gen, keepPage, l));
+        });
+    }
+
+    private void fillHero(Page gen, boolean keepPage, List<Item> l) {
+        if (gen != page || tab != 0 || genre != null) return;
+        Item shown = heroItem;
+        watchItems = l;
+        rebuildContinue();
+        List<Item> all = continueRow.items;
+        if (all.isEmpty()) { maybeFirstHero(); return; }
+        if (!keepPage || heroPage >= all.size()) heroPage = 0;
+        if (shown == null || !keepPage || !String.valueOf(shown.title).equals(all.get(heroPage).title)) heroItem = null;
+        setHero(all.get(heroPage), continueRow);
+    }
+
+    /** Trending or Top 100 for the hero: the saved lists at once, then newer ones when those are old. With neither, the
+     *  hero shows the first row that has titles. */
+    private void loadListed(Page gen, boolean keepPage) {
+        M3Work.run(M3Work.DATA, () -> {
+            List<M3Data.Catalog> from = M3Data.heroCatalogs(heroSource);
+            boolean fresh = true;
+            for (M3Data.Catalog c : from) fresh &= M3Data.fresh(this, c.type, c.id);
+            List<Item> saved = M3Data.heroTitles(this, from, true);
+            if (!saved.isEmpty()) main.post(() -> {
+                if (keepPage && heroItem != null && M3Data.sameTitles(watchItems, saved)) return;   // already there
+                fillHero(gen, keepPage, saved);
+            });
+            if (fresh && !saved.isEmpty()) return;
+            M3Work.run(M3Work.DATA, () -> {
+                List<Item> now = M3Data.heroTitles(this, from, false);
+                main.post(() -> {
+                    if (saved.isEmpty()) fillHero(gen, keepPage, now);
+                    else if (!now.isEmpty() && !M3Data.sameTitles(saved, now) && !playBtn.isFocused()) fillHero(gen, true, now);
+                });
             });
         });
     }
@@ -2097,6 +2252,7 @@ public class M3Home extends Activity {
     private void setHeroShown(boolean show) {
         if (show == heroShown) return;
         heroShown = show;
+        trailerSoon();
         M3Style.slide(heroCard, show ? 0 : -u(HERO_H + 12));
         slideRows();
         rowsFade.animate().alpha(show ? 0 : 1).setDuration(200).start();
@@ -2110,6 +2266,7 @@ public class M3Home extends Activity {
     private void setHero(Item it, Row row) {
         if (it == heroItem) return;
         heroItem = it;
+        trailerSoon();
         String chip = row == null ? null : row.kind == M3Data.FEATURE ? "LIVE TV" : row.title.toUpperCase(Locale.ROOT);
         if (it.chip != null) chip = it.chip;
         if (it == nowItem) chip = nowChip();
@@ -3223,6 +3380,13 @@ public class M3Home extends Activity {
         Row row;
 
         void setRow(Row r) { row = r; notifyDataSetChanged(); }
+
+        /** The row has other items now: the cards there are take them, without losing the focus. */
+        void resized(int was, int now) {
+            if (now < was) notifyItemRangeRemoved(now, was - now);
+            else if (now > was) notifyItemRangeInserted(was, now - was);
+            notifyItemRangeChanged(0, Math.min(was, now));
+        }
 
         @Override public int getItemViewType(int position) { return row.kind; }
         @Override public int getItemCount() { return row == null ? 0 : row.items == null ? 6 : row.items.size(); }

@@ -347,10 +347,21 @@ public class M3Settings extends Activity {
 
     private void topSection() {
         section("Top of For you");
+        if (M3Data.hasXperience(this))
+            choice(R.drawable.m3_ic_movie, "Show", "Trending or Top 100: ten movies and shows from your add-on, and Continue "
+                            + "watching moves to a row under your apps. An add-on without those lists shows the first movies "
+                            + "and shows it has.", new String[]{"Continue watching", "Trending", "Top 100"},
+                    M3Data.heroSource(this), i -> M3Data.setOpt(this, M3Data.HERO_SOURCE, i));
+        if (HeroTrailer.possible(this))
+            choice(R.drawable.m3_ic_play, "Play trailers", "A title's trailer plays behind its name after a few seconds, from "
+                            + "YouTube, and the page turns when it ends. Not while something else is playing. After three "
+                            + "without a button press it stops. Uses more memory and data; leave it off on a slow TV.",
+                    new String[]{"Off", "Muted", "With sound"}, M3Data.optInt(this, HeroTrailer.KEY, HeroTrailer.OFF),
+                    i -> M3Data.setOpt(this, HeroTrailer.KEY, i));
         int adv = M3Data.optInt(this, "hero_advance", 10);
         choice(R.drawable.m3_ic_next, "Turn pages automatically", "How often the top of For you moves to the next "
-                        + "title while nobody is using it.", new String[]{"Every 10 s", "Every 20 s", "Off"},
-                adv == 10 ? 0 : adv == 20 ? 1 : 2, i -> M3Data.setOpt(this, "hero_advance", i == 0 ? 10 : i == 1 ? 20 : 0));
+                        + "title while nobody is using it.", new String[]{"Off", "Every 5 s", "Every 10 s", "Every 15 s",
+                        "Every 20 s", "Every 25 s", "Every 30 s"}, adv / 5, i -> M3Data.setOpt(this, "hero_advance", i * 5));
         toggle(R.drawable.m3_ic_play, "Now Playing", "Music, podcasts and live channels playing on the TV show at the "
                 + "top of For you, with play, pause and next.", "now_playing", true);
     }
