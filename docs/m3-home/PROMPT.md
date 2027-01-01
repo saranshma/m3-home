@@ -58,6 +58,9 @@ Install
   On Windows: `launcher\build-and-install.ps1 -TvHost <tv ip> -ApkFile <path> -HomeKeyService -InputKeyService -RestoreKeyServices`
 - On a TV with any `com.cvte.*` package, add `STOCK_LAUNCHER=none` (`-StockLauncher none`) and follow the CVTE rule in
   `AGENTS.md`: its own launcher stays on.
+- If it says the TV turned the button helpers off again, Android's Restricted settings is blocking them. Explain that the
+  helpers see button presses in every app, ask me before you allow it with the command in the message, and then run the
+  script again.
 - If the script stops, read its message and tell me what it says. If it doesn't know the TV's launcher, check which
   package it is before passing it as `STOCK_LAUNCHER`. If an older launcher signed with another key is in the way,
   ask me before you uninstall that one.

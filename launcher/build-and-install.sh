@@ -371,7 +371,7 @@ esac
 # switch accessibility off and write it back (as tools/theme.sh does).
 enable_service() {   # appends to enabled_accessibility_services without dropping other services
   svc=$APP_ID/$APP_CLASS_PREFIX$1
-  "$PY" -I ../tools/tv.py "cmd appops set $APP_ID AUTO_START allow 2>/dev/null; cmd appops set $APP_ID APP_AUTO_START allow 2>/dev/null; appops write-settings 2>/dev/null; s=\$(settings get secure enabled_accessibility_services); case \"\$s\" in *$1*) settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services \"\$s\" ;; null|'') settings put secure enabled_accessibility_services $svc ;; *) settings put secure enabled_accessibility_services \"\$s:$svc\" ;; esac; settings put secure accessibility_enabled 1; echo $1 enabled"
+  "$PY" -I ../tools/tv.py "cmd appops set $APP_ID AUTO_START allow 2>/dev/null; cmd appops set $APP_ID APP_AUTO_START allow 2>/dev/null; appops write-settings 2>/dev/null; s=\$(settings get secure enabled_accessibility_services); case \"\$s\" in *$1*) settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services \"\$s\" ;; null|'') settings put secure enabled_accessibility_services $svc ;; *) settings put secure enabled_accessibility_services \"\$s:$svc\" ;; esac; settings put secure accessibility_enabled 1; echo $1 asked for"
 }
 if [ "${INPUT_KEY_SERVICE:-0}" = 1 ]; then enable_service InputKeyService; fi
 if [ "${HOME_KEY_SERVICE:-0}" = 1 ]; then enable_service HomeKeyService; fi
@@ -405,5 +405,34 @@ if [ "$ACK_FOUND" != 1 ]; then
   echo "ERROR: WRITE_SECURE_SETTINGS is not in the state this install asked for ($MARK missing): $HINT." >&2
   echo "The launcher is installed and is Home. Check by hand: tools/tv.py 'dumpsys package $APP_ID' | grep $SECURE" >&2
   exit 1
+fi
+# M3 fork: Android takes a helper it refuses back off the list a moment later, without an error: "Restricted settings"
+# (Android 13 and newer) does that to an app that came from outside the Play Store. So read the list again and say so,
+# instead of reporting helpers that are off. Allowing it is a security choice, left to whoever owns the TV.
+WANTED=""
+if [ "${INPUT_KEY_SERVICE:-0}" = 1 ]; then WANTED="InputKeyService"; fi
+if [ "${HOME_KEY_SERVICE:-0}" = 1 ]; then WANTED="$WANTED HomeKeyService"; fi
+if [ -n "$WANTED" ]; then
+  HELPERS_STEP="sleep 3; echo helpers-now=\$(settings get secure enabled_accessibility_services); echo restricted-now=\$(cmd appops get --user 0 $APP_ID ACCESS_RESTRICTED_SETTINGS 2>/dev/null)"
+  OUT=$("$PY" -I ../tools/tv.py "$HELPERS_STEP") || OUT=""
+  NOW=$(printf '%s\n' "$OUT" | tr -d '\r' | sed -n 's/^helpers-now=//p')
+  RESTRICTED=$(printf '%s\n' "$OUT" | tr -d '\r' | sed -n 's/^restricted-now=//p')
+  OFF=""
+  for h in $WANTED; do case "$NOW" in *".$h"*) ;; *) OFF="$OFF $h" ;; esac; done
+  if [ -z "$NOW" ]; then
+    echo "WARNING: could not read whether the button helpers are on:$OFF. Check Accessibility in the TV's settings." >&2
+  elif [ -n "$OFF" ]; then
+    echo "ERROR: M3 Home is installed and is Home, but the TV turned these button helpers off again:$OFF." >&2
+    case "$RESTRICTED" in
+      *deny*|*ignore*|*errored*)
+        echo "Android's Restricted settings blocks them, as M3 Home came from outside the Play Store. With the TV owner's OK," >&2
+        echo "allow it on the TV (Settings > Apps > M3 Home > Allow restricted settings) or from here, then run this again:" >&2
+        echo "  TV_HOST=$TV_HOST tools/tv.py 'cmd appops set --user 0 $APP_ID ACCESS_RESTRICTED_SETTINGS allow'" >&2 ;;
+      *) echo "Turn them on by hand in the TV's Accessibility settings, or see docs/TROUBLESHOOTING.md." >&2 ;;
+    esac
+    exit 1
+  else
+    echo "Button helpers on: $WANTED"
+  fi
 fi
 echo "Installed. Press Home on the remote to see it."

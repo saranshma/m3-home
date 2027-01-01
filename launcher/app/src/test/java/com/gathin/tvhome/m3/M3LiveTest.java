@@ -13,6 +13,14 @@ import java.util.List;
 
 /** The Live tab's rows, from what Live TV apps publish. */
 public class M3LiveTest {
+    @Test public void aCardTheAppDrewIsNotALogo() {
+        org.junit.Assert.assertTrue(M3Live.drawn("content://app.onetube.tv.launcherimg/a.png", "app.onetube.tv"));
+        org.junit.Assert.assertTrue(M3Live.drawn("content://com.nuvio.livetv.launcherimg/a.png", "com.nuvio.livetv"));
+        org.junit.Assert.assertFalse(M3Live.drawn("https://logos.example/a.png", "app.onetube.tv"));
+        org.junit.Assert.assertFalse(M3Live.drawn("content://" + M3Data.SPARKLE + ".logo/1", M3Data.SPARKLE));
+        org.junit.Assert.assertFalse(M3Live.drawn(null, "app.onetube.tv"));
+    }
+
     @Test
     public void rowsAreKnownByTheirNames() {
         assertEquals(M3Live.RECENT, M3Live.kind("Recent channels"));                 // Sparkle TV

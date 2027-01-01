@@ -283,7 +283,7 @@ function Enable-Service([string]$Name) {
     # Through stdin: Windows PowerShell 5.1 drops the inner double quotes from a native argument, and the
     # TV's shell then fails with "no closing quote" while the service stays off.
     # TCL names the op AUTO_START or APP_AUTO_START; without write-settings the grant is lost at the next reboot.
-    ('cmd appops set ' + $appId + ' AUTO_START allow 2>/dev/null; cmd appops set ' + $appId + ' APP_AUTO_START allow 2>/dev/null; appops write-settings 2>/dev/null; s=$(settings get secure enabled_accessibility_services); case "$s" in *' + $Name + '*) settings put secure enabled_accessibility_services ""; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services "$s" ;; null|"") settings put secure enabled_accessibility_services ' + $svc + ' ;; *) settings put secure enabled_accessibility_services "$s:' + $svc + '" ;; esac; settings put secure accessibility_enabled 1; echo ' + $Name + ' enabled') |
+    ('cmd appops set ' + $appId + ' AUTO_START allow 2>/dev/null; cmd appops set ' + $appId + ' APP_AUTO_START allow 2>/dev/null; appops write-settings 2>/dev/null; s=$(settings get secure enabled_accessibility_services); case "$s" in *' + $Name + '*) settings put secure enabled_accessibility_services ""; settings put secure accessibility_enabled 0; sleep 1; settings put secure enabled_accessibility_services "$s" ;; null|"") settings put secure enabled_accessibility_services ' + $svc + ' ;; *) settings put secure enabled_accessibility_services "$s:' + $svc + '" ;; esac; settings put secure accessibility_enabled 1; echo ' + $Name + ' asked for') |
         & $py -I ..\tools\tv.py --batch
     if ($LASTEXITCODE -ne 0) { throw "could not enable $Name (tv.py exit code $LASTEXITCODE); Home is already the new launcher" }
 }
@@ -308,4 +308,23 @@ $out = ($step | & $py -I ..\tools\tv.py --batch) -join "`n"
 Write-Host $out
 # Only a line that is the marker and nothing else counts: tv.py --batch echoes the step, which contains it too.
 if (($out -split '\r?\n') -cnotcontains $mark) { throw "WRITE_SECURE_SETTINGS is not in the state this install asked for ($mark missing): $hint. The launcher is installed and is Home. Check by hand: tools\tv.py 'dumpsys package $appId'" }
+# M3 fork: Android can take a helper back off the list without an error, so read it again (see build-and-install.sh).
+$wanted = @()
+if ($InputKeyService) { $wanted += 'InputKeyService' }
+if ($HomeKeyService) { $wanted += 'HomeKeyService' }
+if ($wanted.Count -gt 0) {
+    $helpersStep = 'sleep 3; echo helpers-now=$(settings get secure enabled_accessibility_services); echo restricted-now=$(cmd appops get --user 0 ' + $appId + ' ACCESS_RESTRICTED_SETTINGS 2>/dev/null)'
+    $lines = (($helpersStep | & $py -I ..\tools\tv.py --batch) -join "`n") -split '\r?\n'
+    $now = ($lines | Where-Object { $_ -clike 'helpers-now=*' }) -join ''
+    $restricted = ($lines | Where-Object { $_ -clike 'restricted-now=*' }) -join ''
+    $off = @($wanted | Where-Object { -not $now.Contains(".$_") })
+    if ($now -eq '' -or $now -eq 'helpers-now=') {
+        Write-Warning "could not read whether the button helpers are on: $off. Check Accessibility in the TV's settings."
+    } elseif ($off.Count -gt 0) {
+        $why = if ($restricted -match 'deny|ignore|errored') {
+            "Android's Restricted settings blocks them, as M3 Home came from outside the Play Store. With the TV owner's OK, allow it on the TV (Settings > Apps > M3 Home > Allow restricted settings) or from here, then run this again: tools\tv.py 'cmd appops set --user 0 $appId ACCESS_RESTRICTED_SETTINGS allow'"
+        } else { "Turn them on by hand in the TV's Accessibility settings, or see docs/TROUBLESHOOTING.md." }
+        throw "M3 Home is installed and is Home, but the TV turned these button helpers off again: $off. $why"
+    } else { Write-Host "Button helpers on: $wanted" }
+}
 Write-Host 'Installed. Press Home on the remote to see it.'

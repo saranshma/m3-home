@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
 
 /**
  * The Live tab's rows of channels and games: what the chosen Live TV apps publish to the home screen. Sparkle TV gives
- * the channels last watched, each with its logo. Nuvio + IPTV gives those, favourites and the games on now, each with
+ * the channels last watched, each with its logo. Nuvio + IPTV and Nuvio One give those, favourites and the games on now, each with
  * the programme and a card it has drawn. TiviMate publishes nothing. Read once when the tab is built, off the main
  * thread, a few cards from each. Between times it only notes when a game was first listed (watch()).
  */
@@ -50,6 +50,12 @@ final class M3Live {
     /** Not something to watch now: Sparkle's advert for its guide, and an event Nuvio + IPTV lists before its day. */
     static boolean skip(String title) {
         return title == null || title.startsWith("Play this to learn") || title.startsWith("Next Event:");
+    }
+
+    /** A card the app drew itself, as Nuvio + IPTV, Nuvio One and their forks do even for a channel alone: not a logo. */
+    static boolean drawn(String picture, String pkg) {
+        return "com.nuvio.livetv".equals(pkg)
+                || picture != null && !M3Data.SPARKLE.equals(pkg) && picture.startsWith("content://" + pkg + ".");
     }
 
     /** How far into a programme now is, or -1 when it has no times, hasn't begun or is over. */
@@ -198,7 +204,7 @@ final class M3Live {
                 it.intent = it.play = i;
                 if (M3Data.SPARKLE.equals(pkg) || text == null) {      // a channel and its logo
                     it.wide = cur.getString(3) != null ? cur.getString(3) : cur.getString(2);
-                    it.channelLogo = !"com.nuvio.livetv".equals(pkg);  // that app's cards are whole pictures, even these
+                    it.channelLogo = !drawn(it.wide, pkg);
                     it.meta = app;
                     it.description = text;
                 } else if (over) {                                     // the channel is still there; what it showed is not
