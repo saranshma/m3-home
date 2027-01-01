@@ -34,7 +34,7 @@ movie or show and it opens there, with the sources you've set up yourself.
 - **YouTube subscriptions** appear as a row of videos.
 - **Now Playing** shows what Spotify and other apps are playing, with play, pause and next.
 - **Quick settings** open from the gear on Home and the remote's Settings button, over any app: volume, what's playing,
-  captions, a sleep timer, the screensaver, standby, and the TV's own network, Bluetooth, picture and sound pages. You
+  Bluetooth headphones, captions, a sleep timer, the screensaver, standby, and the TV's own network, Bluetooth, picture and sound pages. You
   choose the buttons and their order, or turn the panel off.
 - **Remote buttons** can be set up on the TV itself: press a button, then pick the app or action it opens. Holding it can do
   something else. For remotes whose buttons stopped working, or open an app you don't use.

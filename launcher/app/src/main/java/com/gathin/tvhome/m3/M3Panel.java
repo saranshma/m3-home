@@ -3,6 +3,7 @@ package com.gathin.tvhome.m3;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.bluetooth.BluetoothDevice;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -58,13 +59,15 @@ import java.util.function.Supplier;
 
 /**
  * Quick settings: what the gear on Home and the remote's Settings button open, on the right over whatever is on
- * screen. Volume, what's playing, captions and the sleep timer change right here; picture, sound, network and
+ * screen. Volume, what's playing, headphones, captions and the sleep timer change right here; picture, sound, network and
  * Bluetooth open the TV's own pages, which an app can't change. Translucent and in a task of its own, so Back returns
  * to the app behind it. Pressing Settings again closes it.
  */
 public final class M3Panel extends Activity {
     private static final String CAPTIONS = "accessibility_captioning_enabled";
-    private static final int ASK_BLUETOOTH = 41;
+    private static final int ASK_BLUETOOTH = 41, ASK_HEADPHONES = 42;
+    /** As many rows as fit with the one for the TV's page. */
+    private static final int MOST_PHONES = 4;
     /** Launcher setting: the Dim screen slider. */
     static final String DIM = "panel_dim";
 
@@ -74,7 +77,11 @@ public final class M3Panel extends Activity {
     private final ExecutorService steps = Executors.newSingleThreadExecutor();
     private NowPlaying now;
     private View scrim;
-    private LinearLayout panel, media;
+    private LinearLayout panel, media, grid;
+    private Headphones phones;
+    private Tile phonesTile;
+    /** The buttons are replaced by the paired headphones, to pick one. */
+    private boolean choosing;
     private FrameLayout art;
     private LinearLayout weather;
     private ImageView weatherIcon;
@@ -127,6 +134,12 @@ public final class M3Panel extends Activity {
         volume = new Volume(this);
         add(volume, dim == null ? 48 : 42, 12);
         if (dim != null) add(dim, 42, 6);             // the rest is a little lower then, so it all still fits
+        phones = new Headphones(this);
+        phones.start(() -> { for (Tile t : tiles) t.refresh(false); });
+        grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setClipChildren(false);
+        panel.addView(grid, new LinearLayout.LayoutParams(-1, -2));
         tileGrid();
         footer();
         setContentView(root);
@@ -186,12 +199,15 @@ public final class M3Panel extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     @SuppressLint("GestureBackNavigation")
-    public void onBackPressed() { close(); }
+    public void onBackPressed() {
+        if (choosing) showButtons(); else close();
+    }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
         main.removeCallbacks(volume.settle);          // only that: Turn off and Screensaver run just after closing
+        phones.close();
         steps.shutdown();                             // the presses already made still count
     }
 
@@ -305,16 +321,28 @@ public final class M3Panel extends Activity {
     private void tileGrid() {
         Set<String> hidden = PanelButtons.hidden(this);
         for (String id : PanelButtons.here(this)) if (!hidden.contains(id) && !PanelButtons.needsHelper(id)) button(id);
+        layTiles(2);
+    }
 
-        for (int i = 0; i < tiles.size(); i += 2) {
+    /** Past four rows they get slimmer, so that the panel still fits the screen. */
+    private void layTiles(int across) {
+        int rows = (tiles.size() + across - 1) / across, high = dim == null ? 50 : 44, gap = 8;
+        if (rows > 4) {
+            int room = 4 * high + 3 * gap;
+            gap = 6;
+            high = (room - (rows - 1) * gap) / rows;
+        }
+        for (int i = 0; i < tiles.size(); i += across) {
             LinearLayout row = new LinearLayout(this);
             row.setClipChildren(false);
-            for (int j = i; j < Math.min(i + 2, tiles.size()); j++) {   // a last one on its own fills the row
+            for (int j = i; j < Math.min(i + across, tiles.size()); j++) {   // a last one on its own fills the row
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
                 if (j > i) lp.leftMargin = u(8);
                 row.addView(tiles.get(j), lp);
             }
-            add(row, dim == null ? 50 : 44, i == 0 ? 12 : 8);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, u(high));
+            rp.topMargin = u(i == 0 ? 12 : gap);
+            grid.addView(row, rp);
         }
     }
 
@@ -326,6 +354,7 @@ public final class M3Panel extends Activity {
         switch (id) {
             case PanelButtons.NETWORK: tile(icon, name, this::network, () -> false, () -> open(page)); break;
             case PanelButtons.BLUETOOTH: tile(icon, name, () -> "Remotes and more", () -> false, () -> openBluetooth(page)); break;
+            case PanelButtons.HEADPHONES: phonesTile = tile(icon, name, phones::status, () -> phones.connected() != null, this::headphones); break;
             case PanelButtons.PICTURE: tile(icon, name, () -> "Modes and brightness", () -> false, () -> open(page)); break;
             case PanelButtons.SOUND: tile(icon, name, () -> "Modes and speakers", () -> false, () -> open(page)); break;
             case PanelButtons.CAPTIONS: tile(icon, name, () -> cc.isEnabled() ? "On" : "Off", cc::isEnabled, this::captions); break;
@@ -338,11 +367,12 @@ public final class M3Panel extends Activity {
     /** Where the panel's focus starts: its first button, or the volume when every button is switched off. */
     private View firstStop() { return tiles.isEmpty() ? volume : tiles.get(0); }
 
-    private void tile(int icon, String name, Supplier<String> status,
+    private Tile tile(int icon, String name, Supplier<String> status,
                       BooleanSupplier on, Runnable action) {
         Tile t = new Tile(this, icon, name, status, on);
         t.setOnClickListener(v -> { action.run(); t.refresh(true); });
         tiles.add(t);
+        return t;
     }
 
     private void footer() {
@@ -453,9 +483,63 @@ public final class M3Panel extends Activity {
         }
     }
 
+    /** One pair: connects or disconnects it. Several: shows them to pick from. None: the TV's page, to pair some. */
+    private void headphones() {
+        if (!phones.allowed()) {
+            asking = true;
+            requestPermissions(new String[]{M3Home.BLUETOOTH_CONNECT}, ASK_HEADPHONES);
+            return;
+        }
+        List<BluetoothDevice> all = phones.paired();
+        if (all.isEmpty()) bluetoothPage();
+        else if (all.size() == 1) toggle(all.get(0));
+        else choose(all);
+    }
+
+    private void bluetoothPage() {
+        Intent page = M3Home.bluetoothPage(this);
+        if (page == null) open(InputNamesBridge.systemSettings(this)); else openBluetooth(page);
+    }
+
+    private void toggle(BluetoothDevice d) {
+        if (phones.busy()) return;
+        phones.toggle(d, steps, () -> main.post(() -> {
+            phones.forget();
+            if (isFinishing()) return;
+            Toast.makeText(this, "The TV said no. Connect them on its Bluetooth page once, then this button works.", Toast.LENGTH_LONG).show();
+            bluetoothPage();
+        }));
+    }
+
+    /** The paired headphones in place of the buttons, one to a row, and the TV's page last. Back brings the buttons back. */
+    private void choose(List<BluetoothDevice> all) {
+        choosing = true;
+        volume.requestFocus();                        // the focused button is about to go
+        tiles.clear();
+        grid.removeAllViews();
+        int icon = PanelButtons.icon(PanelButtons.HEADPHONES);
+        for (BluetoothDevice d : all.subList(0, Math.min(all.size(), MOST_PHONES)))
+            tile(icon, phones.name(d), () -> phones.status(d), () -> phones.connected(d), () -> toggle(d));
+        tile(PanelButtons.icon(PanelButtons.BLUETOOTH), "Bluetooth", () -> "Pair another, or see every device", () -> false, this::bluetoothPage);
+        layTiles(1);
+        firstStop().requestFocus();
+    }
+
+    private void showButtons() {
+        choosing = false;
+        volume.requestFocus();
+        tiles.clear();
+        grid.removeAllViews();
+        tileGrid();
+        phonesTile.requestFocus();
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] asked, int[] results) {
         super.onRequestPermissionsResult(code, asked, results);
+        if (code == ASK_HEADPHONES && results.length > 0) {
+            if (results[0] == PackageManager.PERMISSION_GRANTED) phones.start(this::headphones); else bluetoothPage();
+        }
         if (code != ASK_BLUETOOTH || results.length == 0) return;
         Intent page = M3Home.bluetoothPage(this);
         open(results[0] == PackageManager.PERMISSION_GRANTED && page != null ? page.replaceExtras((Bundle) null)

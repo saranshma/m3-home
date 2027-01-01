@@ -19,9 +19,9 @@ import java.util.Set;
  */
 public final class PanelButtons {
     static final String ON = "quick_panel", ORDER = "panel_order", HIDDEN = "panel_hidden";
-    static final String NETWORK = "network", BLUETOOTH = "bluetooth", PICTURE = "picture", SOUND = "sound",
+    static final String NETWORK = "network", BLUETOOTH = "bluetooth", HEADPHONES = "headphones", PICTURE = "picture", SOUND = "sound",
             CAPTIONS = "captions", TIMER = "timer", SCREENSAVER = "screensaver", OFF = "off";
-    static final List<String> ALL = Arrays.asList(NETWORK, BLUETOOTH, PICTURE, SOUND, CAPTIONS, TIMER, SCREENSAVER, OFF);
+    static final List<String> ALL = Arrays.asList(NETWORK, BLUETOOTH, HEADPHONES, PICTURE, SOUND, CAPTIONS, TIMER, SCREENSAVER, OFF);
 
     private PanelButtons() { }
 
@@ -71,6 +71,7 @@ public final class PanelButtons {
     private static boolean possible(Context c, String id) {
         switch (id) {
             case BLUETOOTH: case PICTURE: case SOUND: return page(c, id) != null;
+            case HEADPHONES: return Headphones.possible(c);
             case TIMER: case OFF: return Build.VERSION.SDK_INT >= 28;
             default: return true;
         }
@@ -96,6 +97,7 @@ public final class PanelButtons {
         switch (id) {
             case NETWORK: return "Network";
             case BLUETOOTH: return "Bluetooth";
+            case HEADPHONES: return "Headphones";
             case PICTURE: return "Picture";
             case SOUND: return "Sound";
             case CAPTIONS: return "Captions";
@@ -109,6 +111,7 @@ public final class PanelButtons {
         switch (id) {
             case NETWORK: return R.drawable.m3_ic_wifi;
             case BLUETOOTH: return R.drawable.m3_ic_bluetooth;
+            case HEADPHONES: return R.drawable.m3_ic_headphones;
             case PICTURE: return R.drawable.m3_ic_tv;
             case SOUND: return R.drawable.m3_ic_volume;
             case CAPTIONS: return R.drawable.m3_ic_captions;

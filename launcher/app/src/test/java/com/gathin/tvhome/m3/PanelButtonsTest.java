@@ -28,7 +28,7 @@ public class PanelButtonsTest {
         List<String> shown = Arrays.asList("network", "sound", "off");
         List<String> got = PanelButtons.move(PanelButtons.ALL, shown, "network", 1);
         assertEquals("sound", got.get(0));
-        assertEquals("network", got.get(3));
+        assertEquals("network", got.get(PanelButtons.ALL.indexOf("sound")));
         assertEquals("bluetooth", got.get(1));
         assertEquals(PanelButtons.ALL, PanelButtons.move(PanelButtons.ALL, shown, "network", -1));
         assertEquals(PanelButtons.ALL, PanelButtons.move(PanelButtons.ALL, shown, "off", 1));

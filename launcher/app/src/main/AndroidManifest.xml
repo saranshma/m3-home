@@ -28,8 +28,11 @@
          adb shell pm grant com.gathin.tvhome android.permission.READ_TV_LISTINGS -->
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <!-- M3E fork: Google TV's pairing page opens only for apps that hold this. Asked for when Bluetooth is first
-         picked in the quick actions; M3 Home itself uses no Bluetooth. -->
+         picked in the quick actions, or for quick settings' Headphones button, which connects paired headphones. The
+         two older ones are the same for Android 11 and older. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <!-- M3E fork: posters and the Xperience catalogs. Upstream has no network on purpose; this fork does. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- M3E fork: Launcher settings > Check for updates hands a new M3 Home to Android's installer, which asks first. -->
@@ -375,5 +378,12 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- M3E fork: the sound follows headphones the quick settings button connected (HeadphonesSound). Only
+             Android can send this action, from its Bluetooth app, so it has to be exported. -->
+        <receiver android:name=".m3.HeadphonesSound" android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

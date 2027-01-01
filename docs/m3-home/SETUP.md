@@ -174,6 +174,11 @@ The gear on Home and the remote's Settings button open a panel on the right:
   instead of a slider.
 - **Captions** turns Android's captions setting on or off, which many apps follow. It needs a permission that only
   a computer can give; without it, the button opens the TV's captions page.
+- **Headphones** connects or disconnects Bluetooth headphones or a speaker you have paired with the TV. With several, it
+  lists them to pick from. Android asks once to allow it. If the TV says no, which happens after you used **Disconnect** on the TV's own
+  Bluetooth page, press **Connect** there once. On a TCL TV, whose sound output never picks Bluetooth on Auto, the button
+  also moves the sound to the headphones, and back when they disconnect. That needs a permission that only the install
+  script or a computer can give; without it, M3 Home tells you to change the TV's Sound output yourself.
 - **Sleep timer** goes through 15, 30, 60, 90 and 120 minutes, then off. It warns you a minute before the TV turns off.
 - **Screensaver** and **Turn off.**
 - **Network, Bluetooth, Picture and Sound** open the TV's own pages.
