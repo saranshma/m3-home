@@ -2191,8 +2191,7 @@ public class M3Home extends Activity {
         if (vh != null) {
             int dy = vh.itemView.getTop() - rowsRv.getPaddingTop();
             if (dy == 0) { rowsRv.stopScroll(); return; }
-            int ms = Math.min(320, 160 + Math.abs(dy) / Math.max(1, u(4)));
-            rowsRv.smoothScrollBy(0, dy, SCROLL_EASE, ms);
+            rowsRv.smoothScrollBy(0, dy, SCROLL_EASE, glideMs(dy));
             return;
         }
         rowsRv.stopScroll();
@@ -3404,11 +3403,58 @@ public class M3Home extends Activity {
         @Override public void onViewRecycled(@NonNull RecyclerView.ViewHolder h) { ((Card) h.itemView).unbind(); }
     }
 
+    /** One row's cards. The focused one stays at the left and the row slides under it, until the row ends: then the focus moves. */
+    private final class CardsView extends RecyclerView {
+        /** The card that had the focus last. */
+        int at;
+
+        CardsView(Context c) {
+            super(c);
+            setLayoutManager(new LinearLayoutManager(c, LinearLayoutManager.HORIZONTAL, false) {
+                @Override public boolean requestChildRectangleOnScreen(@NonNull RecyclerView parent, @NonNull View child,
+                        @NonNull Rect rect, boolean immediate, boolean focusedChildVisible) {
+                    int dx = child.getLeft() - ((ViewGroup.MarginLayoutParams) child.getLayoutParams()).leftMargin - getPaddingLeft();
+                    if (dx == 0 || !parent.canScrollHorizontally(dx)) return false;
+                    if (immediate) parent.scrollBy(dx, 0);
+                    else parent.smoothScrollBy(dx, 0, SCROLL_EASE, glideMs(dx));
+                    return true;
+                }
+            });
+        }
+
+        boolean slides() { return canScrollHorizontally(1) || canScrollHorizontally(-1); }
+
+        @Override public void requestChildFocus(View child, View focused) {
+            at = getChildLayoutPosition(child);
+            super.requestChildFocus(child, focused);
+        }
+
+        /**
+         * Left and Right never leave a row: at its first or last card the focus stays put. RecyclerView's own search
+         * runs first, so a card not laid out yet is still found.
+         */
+        @Override public View focusSearch(View focused, int direction) {
+            if (direction == View.FOCUS_UP || direction == View.FOCUS_DOWN) {
+                View there = inNextRow(this, focused, direction == View.FOCUS_DOWN ? 1 : -1);
+                if (there != null) return there;
+            }
+            View next = super.focusSearch(focused, direction);
+            if (direction != View.FOCUS_LEFT && direction != View.FOCUS_RIGHT) return next;
+            if (next == null) return focused;
+            for (View p = next; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null)
+                if (p == this) return next;
+            return focused;
+        }
+    }
+
+    private int glideMs(int by) { return Math.min(320, 160 + Math.abs(by) / Math.max(1, u(4))); }
+
     /**
-     * Up/Down between rows lands on the card in the same column, measured inside the rows (which share their
+     * Up/Down between rows. A row that slides has kept its place, and is entered at the card it was left on. Others (the
+     * grid, a row that fits the screen) are entered at the card in the same column, measured inside the rows (which share their
      * padding), not on screen: mid-scroll the screen positions move, and the nearest card there zigzags.
      */
-    private View sameColumn(RecyclerView cards, View focused, int d) {
+    private View inNextRow(RecyclerView cards, View focused, int d) {
         View card = focused;
         while (card != null && card.getParent() != cards)
             card = card.getParent() instanceof View ? (View) card.getParent() : null;
@@ -3418,7 +3464,9 @@ public class M3Home extends Activity {
         if (r < 0) return null;                       // up from the first row: hero buttons or tabs, as before
         RecyclerView.ViewHolder there = rowsRv.findViewHolderForLayoutPosition(r);
         if (!(there instanceof RowsAdapter.Holder)) return null;
-        RecyclerView next = ((RowsAdapter.Holder) there).cards;
+        CardsView next = ((RowsAdapter.Holder) there).cards;
+        RecyclerView.ViewHolder left = next.slides() ? next.findViewHolderForLayoutPosition(next.at) : null;
+        if (left != null && left.itemView.isFocusable()) return left.itemView;
         int x = card.getLeft() + card.getWidth() / 2;
         View best = null;
         int bestD = Integer.MAX_VALUE;
@@ -3436,10 +3484,10 @@ public class M3Home extends Activity {
     private final class RowsAdapter extends RecyclerView.Adapter<RowsAdapter.Holder> {
         final class Holder extends RecyclerView.ViewHolder {
             final TextView title, note;
-            final RecyclerView cards;
+            final CardsView cards;
             final CardsAdapter adapter = new CardsAdapter();
 
-            Holder(LinearLayout v, TextView title, TextView note, RecyclerView cards) {
+            Holder(LinearLayout v, TextView title, TextView note, CardsView cards) {
                 super(v);
                 this.title = title;
                 this.note = note;
@@ -3482,26 +3530,11 @@ public class M3Home extends Activity {
             np.leftMargin = u(8);
             head.addView(n, np);
             v.addView(head);
-            // Left and Right never leave a row: at its first or last card the focus stays put. RecyclerView's own
-            // search runs first, so a card not laid out yet is still scrolled to.
-            RecyclerView cards = new RecyclerView(parent.getContext()) {
-                @Override public View focusSearch(View focused, int direction) {
-                    if (direction == View.FOCUS_UP || direction == View.FOCUS_DOWN) {
-                        View same = sameColumn(this, focused, direction == View.FOCUS_DOWN ? 1 : -1);
-                        if (same != null) return same;
-                    }
-                    View next = super.focusSearch(focused, direction);
-                    if (direction != View.FOCUS_LEFT && direction != View.FOCUS_RIGHT) return next;
-                    if (next == null) return focused;
-                    for (View p = next; p != null; p = p.getParent() instanceof View ? (View) p.getParent() : null)
-                        if (p == this) return next;
-                    return focused;
-                }
-            };
-            cards.setLayoutManager(new LinearLayoutManager(parent.getContext(), LinearLayoutManager.HORIZONTAL, false));
+            CardsView cards = new CardsView(parent.getContext());
             cards.setRecycledViewPool(pool);
             for (int k : new int[]{M3Data.TITLE, M3Data.GRID, M3Data.LAND}) pool.setMaxRecycledViews(k, 18);   // a screenful
             cards.setItemAnimator(null);
+            cards.setOverScrollMode(View.OVER_SCROLL_NEVER);    // the last card stops at the edge, without a stretch
             cards.setHasFixedSize(true);
             cards.setClipChildren(false);
             cards.setClipToPadding(false);
@@ -3522,6 +3555,7 @@ public class M3Home extends Activity {
             h.cards.setPadding(side, h.cards.getPaddingTop(), side, h.cards.getPaddingBottom());
             if (h.adapter.row != r) {
                 h.adapter.setRow(r);
+                h.cards.at = 0;
                 h.cards.scrollToPosition(0);
             } else {
                 h.adapter.notifyDataSetChanged();
